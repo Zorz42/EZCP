@@ -3,8 +3,8 @@ name = "ezcp"
 version = "0.6.0"
 edition = "2024"
 description = "A simple tool to automatically generate test cases for competitive programming problems."
-# Let chains and `zip` need 1.88.
-rust-version = "1.88"
+# Let chains need 1.88 and `zip` 1.89.
+rust-version = "1.89"
 license = "GPL-3.0-only"
 repository = "https://github.com/Zorz42/EZCP"
 keywords = ["cp", "test_data", "framework", "generator"]
@@ -25,12 +25,12 @@ members = ["ezcp_macros"]
 workspace = true
 
 [dependencies]
-cpprunner = "0.1"
+cpprunner = "0.2"
 ezcp_macros = { version = "0.2.0", path = "ezcp_macros" }
 serde = { version = "1.0", default-features = false, features = ["std", "derive"] }
 serde_json = { version = "1.0", default-features = false, features = ["std"] }
 # Not "deflate", which pulls in zopfli for compression levels never used here.
-zip = { version = "8.4", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 thiserror = { version = "2.0", default-features = false }
 console = { version = "0.16", default-features = false, features = ["unicode-width", "ansi-parsing", "std"] }
 indicatif = { version = "0.18", default-features = false }

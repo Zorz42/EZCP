@@ -12,7 +12,7 @@ meant for agents.
 
 ## Requirements
 
-Rust 1.88+ and a C++ compiler on `PATH` (`g++` or `clang++`; MinGW-w64 on Windows), or one named by
+Rust 1.89+ and a C++ compiler on `PATH` (`g++` or `clang++`; MinGW-w64 on Windows), or one named by
 `GCC_PATH`.
 
 ## Example

@@ -12,7 +12,7 @@ fn archived(archive: &Path) -> Vec<(String, String)> {
             let mut file = zip.by_index(i).unwrap();
             let mut contents = String::new();
             file.read_to_string(&mut contents).unwrap();
-            (file.name().to_owned(), contents)
+            (file.name().unwrap().into_owned(), contents)
         })
         .collect();
     files.sort();
@@ -57,7 +57,7 @@ fn test_the_archive_does_not_depend_on_the_number_of_workers() {
         archive_files(&files, &archive, workers, &MultiProgress::new()).unwrap();
         // In the order they were given, not sorted as by `archived`.
         let mut zip = zip::ZipArchive::new(std::fs::File::open(&archive).unwrap()).unwrap();
-        let names: Vec<_> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().to_owned()).collect();
+        let names: Vec<_> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().unwrap().into_owned()).collect();
         assert_eq!(names, files.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>(), "with {workers} workers");
         assert_eq!(archived(&archive), files, "with {workers} workers");
         std::fs::read(&archive).unwrap()
