@@ -6,7 +6,7 @@ use crate::progress::ScopedProgressBar;
 use crate::report::{Mismatch, PartialReport, Report, SubtaskInfo, SubtaskResult, TestInfo};
 use crate::rng::Rng;
 use crate::stub::{Part, Stub, stable_hash};
-use crate::{Error, Result, Task, ToOutput};
+use crate::{Error, Result, Task, TestId, ToOutput};
 use console::style;
 use cpprunner::Runner;
 use log::{debug, info, warn};
@@ -243,10 +243,12 @@ impl<T: ToOutput> Task<T> {
         let mut used_names = HashSet::new();
         for (subtask_idx, subtask_tests) in all_tests.iter().enumerate() {
             for test_in_subtask in 0..subtask_tests.len() {
-                let files = (
-                    (self.input_file_name)(names.len(), subtask_idx, test_in_subtask),
-                    (self.output_file_name)(names.len(), subtask_idx, test_in_subtask),
-                );
+                let id = TestId {
+                    index: names.len(),
+                    subtask: subtask_idx,
+                    index_in_subtask: test_in_subtask,
+                };
+                let files = ((self.input_file_name)(id), (self.output_file_name)(id));
                 if let Some(name) = [&files.0, &files.1].into_iter().find(|&name| !used_names.insert(name.clone())) {
                     return Err(Error::DuplicateFileName { name: name.clone() });
                 }

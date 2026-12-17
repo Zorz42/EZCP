@@ -8,11 +8,12 @@ const SUM: &str = "#include <iostream>
 /// sums overflow `int`.
 fn run_against_sum(partial: &str, passes_subtasks: &[usize]) {
     let (_dir, task) = test_task();
-    task.with_solution_source(SUM)
+    task.with_solution(SUM)
         .with_subtask(Subtask::new(0, "").with_test(5, array_generator(1..=100, 1..=100)))
         .with_subtask(Subtask::new(0, "").with_test(5, array_generator(1..=100, 1..=1_000_000_000)))
         .with_partial_solution(PartialSolution::new("partial", partial).passes(passes_subtasks))
-        .run_mode(Mode::Files)
+        .run_report(Mode::Files)
+        .into_result()
         .unwrap();
 }
 
@@ -55,14 +56,14 @@ fn test_partial_solution_that_is_never_broken_is_reported() {
     let echo = "#include <iostream>\nint main() { int n; std::cin >> n; std::cout << n << '\\n'; }";
     let (_dir, task) = test_task();
     let task = task
-        .with_solution_source(echo)
+        .with_solution(echo)
         .with_subtask(Subtask::new(0, "first").with_test(2, |_rng| "1\n".to_owned()))
         .with_subtask(Subtask::new(0, "second").with_test(2, |_rng| "2\n".to_owned()))
         .with_partial_solution(PartialSolution::new("indistinguishable", echo).passes(&[0]))
         .with_min_failures(1)
         .with_max_tries(3);
 
-    assert!(matches!(task.run_mode(Mode::Files), Err(Error::PartialSolutionPasses { subtask: 1, solution: 0, .. })));
+    assert!(matches!(task.run_report(Mode::Files).into_result(), Err(Error::PartialSolutionPasses { subtask: 1, solution: 0, .. })));
 }
 
 #[test]
@@ -70,12 +71,12 @@ fn test_partial_solution_with_unknown_subtask_index_is_rejected() {
     let solution = "int main() { return 0; }";
     let (_dir, task) = test_task();
     let task = task
-        .with_solution_source(solution)
+        .with_solution(solution)
         .with_subtask(Subtask::new(0, "only subtask").with_test(1, |_rng| "1\n".to_owned()))
         .with_partial_solution(PartialSolution::new("partial", solution).passes(&[1]));
 
     assert!(matches!(
-        task.run_mode(Mode::Files),
+        task.run_report(Mode::Files).into_result(),
         Err(Error::InvalidSubtaskIndex {
             subtask: 1,
             num_subtasks: 1,

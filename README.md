@@ -24,7 +24,6 @@ ezcp = "0.6"
 
 ```rust,no_run
 use ezcp::{Result, Subtask, Task, ToOutput};
-use std::path::Path;
 
 const SOLUTION: &str = "
 #include <iostream>
@@ -44,8 +43,8 @@ struct Input {
 }
 
 fn main() -> Result<()> {
-    Task::new("Sum", Path::new("sum"))
-        .with_solution_source(SOLUTION)
+    Task::new("Sum", "sum")
+        .with_solution(SOLUTION)
         .with_subtask(Subtask::new(100, "n <= 1000").with_test(10, |rng| {
             let n = rng.random_range(1..=1000);
             Input { n, values: rng.random_vec(n, 0..=1_000_000) }
@@ -149,13 +148,14 @@ list each solution's slowest time and largest memory on every subtask.
 | `--no-cache` | Run every solution again, rather than reuse the outcomes kept in the build folder while the program, input, official output, checker and limits stay the same. |
 | `--json` | Print what the run found as one JSON object on stdout. |
 
-`with_seed`, `with_jobs`, `with_fail_fast`, `with_keep_going` and `with_outcome_cache` set the same in
+`with_seed`, `with_jobs`, `with_fail_fast`, `with_keep_going` and `with_cache` set the same in
 code. `RUST_LOG` sets how much is logged (`info` by default; `RUST_LOG=debug` for more, `off` for
 nothing).
 
 ## For programs
 
-`Task::run_report(mode)` runs like `run_mode` and returns a `Report`: each solution's verdicts, time
+`Task::run_report(mode)` runs in the mode given, ignoring the command line, and returns a `Report`
+(`into_result` turns it into the error alone): each solution's verdicts, time
 and memory on every subtask, the mismatches between what partial solutions are declared to pass and
 what they do (with the failing test cut to 1 kB), the tests with their generators and seeds, and the
 error, if any, with its kind. `to_json` gives what `--json` prints; in it everything counts from zero.

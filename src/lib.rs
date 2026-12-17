@@ -36,5 +36,5 @@ pub use partial_solution::PartialSolution;
 pub use report::Report;
 pub use rng::{Rng, SampleInteger, SampleUniform};
 pub use subtask::Subtask;
-pub use task::Task;
+pub use task::{Task, TestId};
 pub use to_output::{Counted, CountedLines, Lines, ToOutput};

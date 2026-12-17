@@ -9,7 +9,7 @@ fn number(range: std::ops::RangeInclusive<i64>) -> impl Fn(&mut Rng) -> String +
 }
 
 fn two_subtasks(task: Task<String>) -> Task<String> {
-    task.with_solution_source(DOUBLE)
+    task.with_solution(DOUBLE)
         .with_subtask(Subtask::new(50, "small").with_test(6, number(1..=100)))
         .with_subtask(Subtask::new(50, "large").with_test(6, number(101..=1_000_000)))
 }
@@ -85,19 +85,19 @@ fn the_outcome_cache_spares_runs_it_has_seen() {
         log.display().to_string()
     );
     let build = |task: Task<String>| {
-        task.with_solution_source(DOUBLE)
+        task.with_solution(DOUBLE)
             .with_subtask(Subtask::new(100, "all").with_test(5, number(1..=1_000_000_000)))
             .with_partial_solution(PartialSolution::new("counting", &counting).passes(&[0]))
-            .with_outcome_cache(true)
+            .with_cache(true)
             // Appends from runs at once can overwrite each other on Windows.
             .with_jobs(1)
     };
     let runs = || std::fs::read_to_string(&log).unwrap().lines().count();
 
-    build(task).run_mode(Mode::Files).unwrap();
+    build(task).run_report(Mode::Files).into_result().unwrap();
     // The final run finds what generation ran.
     assert_eq!(runs(), 5);
-    build(Task::new("again", dir.path())).run_mode(Mode::Files).unwrap();
+    build(Task::new("again", dir.path())).run_report(Mode::Files).into_result().unwrap();
     assert_eq!(runs(), 5);
 }
 
@@ -110,10 +110,11 @@ fn a_partial_min_failures_override_ends_the_hunt_sooner() {
             Some(n) => partial.with_min_failures(0, n),
             None => partial,
         };
-        task.with_solution_source(DOUBLE)
+        task.with_solution(DOUBLE)
             .with_subtask(Subtask::new(100, "all").with_test(0, number(1..=1_000_000)))
             .with_partial_solution(partial)
-            .run_mode(Mode::Files)
+            .run_report(Mode::Files)
+            .into_result()
             .unwrap();
         assert_eq!(test_files(dir.path()).len(), files, "with {min_failures:?}");
     }
@@ -138,14 +139,15 @@ fn runs_near_the_time_limit_are_measured_again() {
         "#include <cstdio>\n{cpu_ms}\nint main() {{ long long n; if (scanf(\"%lld\", &n) != 1) return 1; while (cpu_ms() < 300) {{}} FILE* f = fopen({:?}, \"a\"); fputs(\"x\\n\", f); fclose(f); printf(\"%lld\\n\", 2 * n); }}",
         log.display().to_string()
     );
-    task.with_solution_source(DOUBLE)
+    task.with_solution(DOUBLE)
         .with_time_limit(500)
         .with_subtask(Subtask::new(100, "all").with_test(2, number(1..=1_000_000_000)))
         .with_partial_solution(PartialSolution::new("slow", &slow).passes(&[0]))
         .with_timing_retries(2)
         // Appends from runs at once can overwrite each other on Windows.
         .with_jobs(1)
-        .run_mode(Mode::Files)
+        .run_report(Mode::Files)
+        .into_result()
         .unwrap();
     // Three times each while generating; the report reuses the best, which is cached.
     assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 2 * 3);

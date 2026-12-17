@@ -14,12 +14,13 @@ fn partial(wrong_when: &str) -> String {
 /// `wrong_when` holds, `min_failures` times each, and returns the test inputs.
 fn generated_inputs(wrong_when: [&str; 2], min_failures: usize) -> Vec<i32> {
     let (dir, task) = test_task();
-    task.with_solution_source(ECHO)
+    task.with_solution(ECHO)
         .with_subtask(Subtask::new(0, "").with_test(0, |rng| rng.random_range(0..50).to_string()))
         .with_partial_solution(PartialSolution::new("first", partial(wrong_when[0])))
         .with_partial_solution(PartialSolution::new("second", partial(wrong_when[1])))
         .with_min_failures(min_failures)
-        .run_mode(Mode::Files)
+        .run_report(Mode::Files)
+        .into_result()
         .unwrap();
 
     std::fs::read_dir(dir.path().join("tests"))
@@ -53,13 +54,14 @@ fn disjoint_weak_spots_still_finish() {
 fn a_partial_solution_that_never_fails_is_reported_at_its_subtask() {
     let (_dir, task) = test_task();
     let err = task
-        .with_solution_source(ECHO)
+        .with_solution(ECHO)
         .with_subtask(Subtask::new(0, "first").with_test(3, |rng| rng.random_range(0..50).to_string()))
         .with_subtask(Subtask::new(0, "second").with_test(3, |rng| rng.random_range(0..50).to_string()))
         .with_partial_solution(PartialSolution::new("secretly correct", partial("false")))
         .with_min_failures(1)
         .with_max_tries(3)
-        .run_mode(Mode::Files)
+        .run_report(Mode::Files)
+        .into_result()
         .unwrap_err();
     assert!(
         matches!(err, Error::PartialSolutionPasses { subtask: 0, solution: 0, .. }),

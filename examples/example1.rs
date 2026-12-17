@@ -1,5 +1,4 @@
 use ezcp::{Counted, PartialSolution, Result, Rng, Subtask, Task, array_generator_custom};
-use std::path::PathBuf;
 
 const SOLUTION: &str = r#"
 #include<iostream>
@@ -45,7 +44,7 @@ fn repeated(n: usize, value: i32) -> Counted<i32> {
 
 fn main() -> Result<()> {
     // Given an array of even integers, print its sum minus half of its maximum.
-    let task = Task::new("Coupon", &PathBuf::from("task1")).with_solution_source(SOLUTION).with_memory_limit(256);
+    let task = Task::new("Coupon", "task1").with_solution(SOLUTION).with_memory_limit(256);
 
     let subtask1 = Subtask::new(10, "n = 1").with_test(5, array_generator_custom(1..=1, even_value));
 

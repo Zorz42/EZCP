@@ -5,7 +5,6 @@
 //! Run with `--fail-fast` to have it stopped at the first one of each subtask.
 
 use ezcp::{Graph, PartialSolution, Result, Rng, Subtask, Task};
-use std::path::PathBuf;
 
 /// Reads a tree and can find the node farthest from another one.
 const COMMON: &str = "
@@ -77,8 +76,8 @@ fn trees(max_n: usize) -> impl Fn(&mut Rng) -> Graph + Send + Sync {
 
 fn main() -> Result<()> {
     // Given a tree, print the number of edges on its longest path.
-    let task = Task::new("Diameter", &PathBuf::from("task3"))
-        .with_solution_source(&program("printf(\"%d\\n\", farthest(farthest(1).first).second);"))
+    let task = Task::new("Diameter", "task3")
+        .with_solution(program("printf(\"%d\\n\", farthest(farthest(1).first).second);"))
         .with_time_limit(1000)
         .with_memory_limit(256);
 

@@ -27,7 +27,6 @@ that a subtask is meant to catch: too slow, overflow, a wrong greedy, a missed e
 ```rust,no_run
 use ezcp::{Lines, PartialSolution, Result, Rng, Subtask, Task, ToOutput};
 use std::ops::RangeInclusive;
-use std::path::Path;
 
 // Usually `include_str!("solutions/official.cpp")`. Never read sources at run time.
 const OFFICIAL: &str = r"
@@ -93,8 +92,8 @@ fn check(input: &Input, max_n: usize, max_value: i64) {
 fn main() -> Result<()> {
     let sample = Input { header: (3, 2), values: vec![1, 2, 3], queries: Lines(vec![(1, 2), (2, 3)]) };
 
-    Task::new("Range sums", Path::new("range_sums"))
-        .with_solution_source(OFFICIAL)
+    Task::new("Range sums", "range_sums")
+        .with_solution(OFFICIAL)
         .with_time_limit(1000)
         .with_memory_limit(256)
         .with_subtask(
@@ -143,7 +142,7 @@ non-zero exit code, on any failure.
 - Validators assert the subtask's constraints. A panic in a generator or validator ends the run with
   its message, so validate every subtask.
 - Inputs and official outputs have their whitespace normalised (runs collapse, one trailing newline)
-  unless `trim_whitespace(false)`.
+  unless `with_normalised_whitespace(false)`.
 - Time limits are CPU milliseconds, memory limits megabytes of peak memory.
 
 ## Writing inputs

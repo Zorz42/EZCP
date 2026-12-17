@@ -1,6 +1,5 @@
 use ezcp::{Result, Rng, Subtask, Task, ToOutput};
 use std::ops::RangeInclusive;
-use std::path::PathBuf;
 
 const SOLUTION: &str = "
 #include <algorithm>
@@ -49,7 +48,7 @@ impl Coins {
 
 fn main() -> Result<()> {
     // Given n coins, print the smallest sum they cannot make (8 for coins 1, 2, 4).
-    let task = Task::new("Coins", &PathBuf::from("task2")).with_solution_source(SOLUTION);
+    let task = Task::new("Coins", "task2").with_solution(SOLUTION);
 
     let subtask1 = Subtask::new(10, "n = 1")
         .with_test(5, |rng| Coins::random(rng, 1..=1, 1..=1000))

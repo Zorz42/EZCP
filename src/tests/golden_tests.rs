@@ -50,7 +50,7 @@ fn fingerprint(path: &Path) -> (usize, u64) {
 /// partial solutions that are broken often, rarely and never.
 fn scenario(path: &Path) -> Task<String> {
     Task::new("Golden", path)
-        .with_solution_source(DOUBLE)
+        .with_solution(DOUBLE)
         .with_subtask(
             Subtask::new(20, "small")
                 .with_test(4, |rng| format!("{}\n", rng.random_range(1..=6)))
@@ -83,7 +83,7 @@ fn a_seed_keeps_producing_the_same_test_set() {
     let got = runs.map(|(mode, seed)| {
         let dir = TempDir::new().unwrap();
         let task = scenario(dir.path());
-        seed.map_or(task, |seed| scenario(dir.path()).with_seed(seed)).run_mode(mode).unwrap();
+        seed.map_or(task, |seed| scenario(dir.path()).with_seed(seed)).run_report(mode).into_result().unwrap();
         fingerprint(dir.path())
     });
     let expected = [(54, 0x66a1_d9c7_de4b_c9f6), (56, 0x8855_1510_2763_4662), (54, 0x1546_cee4_2ff5_2aba), (56, 0xd7d2_d940_d624_7fb7)];
@@ -95,7 +95,7 @@ fn a_seed_keeps_producing_the_same_test_set() {
 fn the_test_set_does_not_depend_on_the_number_of_jobs() {
     for jobs in [1, 2, 3, 7, 32] {
         let dir = TempDir::new().unwrap();
-        scenario(dir.path()).with_jobs(jobs).with_fail_fast(jobs % 2 == 1).run_mode(Mode::Files).unwrap();
+        scenario(dir.path()).with_jobs(jobs).with_fail_fast(jobs % 2 == 1).run_report(Mode::Files).into_result().unwrap();
         assert_eq!(fingerprint(dir.path()), (54, 0x66a1_d9c7_de4b_c9f6), "with {jobs} jobs");
     }
 }

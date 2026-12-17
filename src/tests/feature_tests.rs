@@ -19,7 +19,7 @@ fn results_of(path: &Path, solution: &str) -> Vec<String> {
 
 /// The partial solution passes the first subtask and fails most of the second.
 fn two_subtasks(task: Task<String>) -> Task<String> {
-    task.with_solution_source(DOUBLE)
+    task.with_solution(DOUBLE)
         .with_subtask(Subtask::new(40, "small").with_test(6, number(1..=100)))
         .with_subtask(Subtask::new(60, "large").with_test(12, number(101..=1_000_000)))
         .with_partial_solution(PartialSolution::new("small only", wrong_when("n > 100 && n % 10 != 0")).passes(&[0]))
@@ -28,7 +28,7 @@ fn two_subtasks(task: Task<String>) -> Task<String> {
 #[test]
 fn results_report_time_and_memory() {
     let (dir, task) = test_task();
-    two_subtasks(task).run_mode(Mode::Files).unwrap();
+    two_subtasks(task).run_report(Mode::Files).into_result().unwrap();
 
     let official = results_of(dir.path(), "Running official solution");
     assert_eq!(official.len(), 2, "{official:?}");
@@ -40,7 +40,7 @@ fn results_report_time_and_memory() {
 #[test]
 fn without_fail_fast_every_test_is_run() {
     let (dir, task) = test_task();
-    two_subtasks(task).run_mode(Mode::Files).unwrap();
+    two_subtasks(task).run_report(Mode::Files).into_result().unwrap();
 
     let partial = results_of(dir.path(), "Running partial solution 1");
     assert!(partial[0].contains("OK (6)"), "{partial:?}");
@@ -51,7 +51,7 @@ fn without_fail_fast_every_test_is_run() {
 fn fail_fast_skips_the_tests_after_the_first_failure() {
     let run = |jobs: usize| {
         let (dir, task) = test_task();
-        two_subtasks(task).with_fail_fast(true).with_jobs(jobs).run_mode(Mode::Files).unwrap();
+        two_subtasks(task).with_fail_fast(true).with_jobs(jobs).run_report(Mode::Files).into_result().unwrap();
         let tests = test_files(dir.path());
         (results_of(dir.path(), "Running official solution"), results_of(dir.path(), "Running partial solution 1"), tests)
     };
@@ -88,7 +88,8 @@ fn fail_fast_still_catches_a_partial_solution_that_passes_too_much() {
         .with_partial_solution(PartialSolution::new("secretly right", DOUBLE).passes(&[0]))
         .with_min_failures(0)
         .with_fail_fast(true)
-        .run_mode(Mode::Files);
+        .run_report(Mode::Files)
+        .into_result();
     assert!(matches!(result, Err(Error::PartialSolutionPasses { subtask: 1, solution: 1, .. })), "got {result:?}");
 }
 
@@ -106,10 +107,11 @@ fn megabytes(task: Task<String>, small: i64, large: i64) -> Task<String> {
 fn a_partial_solution_over_the_memory_limit_fails() {
     let (dir, task) = test_task();
     megabytes(task, 8, 150)
-        .with_solution_source(FRUGAL)
+        .with_solution(FRUGAL)
         .with_partial_solution(PartialSolution::new("hungry", ALLOCATE).passes(&[0]))
         .with_min_failures(1)
-        .run_mode(Mode::Files)
+        .run_report(Mode::Files)
+        .into_result()
         .unwrap();
 
     let partial = results_of(dir.path(), "Running partial solution 1");
@@ -120,7 +122,7 @@ fn a_partial_solution_over_the_memory_limit_fails() {
 #[test]
 fn an_official_solution_over_the_memory_limit_is_an_error() {
     let (_dir, task) = test_task();
-    let result = megabytes(task, 8, 150).with_solution_source(ALLOCATE).run_mode(Mode::Files);
+    let result = megabytes(task, 8, 150).with_solution(ALLOCATE).run_report(Mode::Files).into_result();
     assert!(
         matches!(
             result,
@@ -137,9 +139,10 @@ fn an_official_solution_over_the_memory_limit_is_an_error() {
 fn a_partial_solution_meant_to_pass_but_over_the_memory_limit_is_named() {
     let (_dir, task) = test_task();
     let result = megabytes(task, 8, 150)
-        .with_solution_source(FRUGAL)
+        .with_solution(FRUGAL)
         .with_partial_solution(PartialSolution::new("hungry", ALLOCATE).passes(&[0, 1]))
-        .run_mode(Mode::Files);
+        .run_report(Mode::Files)
+        .into_result();
     let Err(Error::PartialSolutionFails { verdict, subtask, .. }) = &result else {
         unreachable!("got {result:?}")
     };
@@ -149,9 +152,9 @@ fn a_partial_solution_meant_to_pass_but_over_the_memory_limit_is_named() {
 #[test]
 fn without_a_memory_limit_nothing_is_over_it() {
     let (_dir, task) = test_task();
-    let mut task = megabytes(task, 8, 150).with_solution_source(ALLOCATE);
+    let mut task = megabytes(task, 8, 150).with_solution(ALLOCATE);
     task.limits.memory_kb = None;
-    task.run_mode(Mode::Files).unwrap();
+    task.run_report(Mode::Files).into_result().unwrap();
 }
 
 #[test]
@@ -163,13 +166,14 @@ fn a_checker_may_accept_more_than_the_official_output() {
         int main(int argc, char** argv) {{ std::ifstream output(argv[2]), official(argv[3]); long long got = -1000, want = 0; output >> got; official >> want;
         FILE* log = fopen({log:?}, \"a\"); fputs(\"x\\n\", log); fclose(log); return std::llabs(got - want) <= 1 ? 0 : 1; }}"
     );
-    task.with_solution_source(DOUBLE)
+    task.with_solution(DOUBLE)
         .with_subtask(Subtask::new(40, "small").with_test(6, number(1..=100)))
         .with_subtask(Subtask::new(60, "large").with_test(12, number(101..=1_000_000)))
         .with_partial_solution(PartialSolution::new("off by one", wrong_when("true")).passes(&[0, 1]))
         .with_partial_solution(PartialSolution::new("off by one or two", wrong_when("true").replace("+ 1", "+ 1 + (n > 100)")).passes(&[0]))
         .with_checker(&tolerant)
-        .run_mode(Mode::Files)
+        .run_report(Mode::Files)
+        .into_result()
         .unwrap();
     let checks = std::fs::read_to_string(dir.path().join("checks.log")).unwrap().lines().count();
     assert!(checks > 18, "the checker was hardly called");
@@ -180,11 +184,11 @@ fn fixed_tests_are_written_as_they_are_given() {
     for mode in [Mode::Files, Mode::Seeds] {
         let (dir, task) = test_task();
         let build = |task: Task<String>| {
-            task.with_solution_source(DOUBLE)
+            task.with_solution(DOUBLE)
                 .with_subtask(Subtask::new(10, "samples").with_fixed_test("3\n".to_owned()).with_fixed_test("  14 ".to_owned()))
                 .with_subtask(Subtask::new(90, "the rest").with_fixed_test("5\n".to_owned()).with_test(3, number(1..=1000)))
         };
-        build(task).run_mode(mode).unwrap();
+        build(task).run_report(mode).into_result().unwrap();
 
         let files = test_files(dir.path());
         assert_eq!(files.len(), 12);
@@ -214,11 +218,12 @@ fn zero_jobs_are_rejected() {
 fn a_rejecting_validator_ends_the_run_with_its_own_message() {
     let (_dir, task) = test_task();
     let result = task
-        .with_solution_source(DOUBLE)
+        .with_solution(DOUBLE)
         .with_subtask(Subtask::new(100, "all").with_test(8, number(1..=1000)).with_validator(|input: &String| {
             assert!(input.trim().parse::<i64>().unwrap() <= 0, "n is too large");
         }))
-        .run_mode(Mode::Files);
+        .run_report(Mode::Files)
+        .into_result();
     let Err(Error::ValidatorRejected {
         subtask: 0, generator: 0, message, ..
     }) = &result
@@ -233,10 +238,11 @@ fn a_rejecting_validator_ends_the_run_with_its_own_message() {
 fn a_panicking_generator_ends_the_run_naming_it() {
     let (_dir, task) = test_task();
     let result = task
-        .with_solution_source(DOUBLE)
+        .with_solution(DOUBLE)
         .with_subtask(Subtask::new(50, "fine").with_test(2, number(1..=1000)))
         .with_subtask(Subtask::new(50, "broken").with_test(1, number(1..=1000)).with_test(1, |_rng| -> String { panic!("out of ideas") }))
-        .run_mode(Mode::Files);
+        .run_report(Mode::Files)
+        .into_result();
     let Err(Error::GeneratorPanicked {
         subtask: 1, generator: 1, message, ..
     }) = &result
@@ -249,7 +255,7 @@ fn a_panicking_generator_ends_the_run_naming_it() {
 #[test]
 #[should_panic(expected = "the official solution was set twice")]
 fn two_official_solutions_are_rejected() {
-    let _ = Task::<String>::new("twice", Path::new("unused")).with_solution_source(DOUBLE).with_solution_source(DOUBLE);
+    let _ = Task::<String>::new("twice", Path::new("unused")).with_solution(DOUBLE).with_solution(DOUBLE);
 }
 
 /// Candidates are drawn several at a time, but one that drawing them one by one never reaches must
@@ -263,7 +269,7 @@ fn a_candidate_drawn_ahead_of_need_cannot_fail_the_run() {
 
     for jobs in [1, 4, 16] {
         let (dir, task) = test_task();
-        task.with_solution_source(DOUBLE)
+        task.with_solution(DOUBLE)
             // Kept only to break the partial solution, which the very first candidate does.
             .with_subtask(Subtask::new(100, "all").with_test(0, move |rng| {
                 let n = rng.random_range(1..=1_000_000_000_i64);
@@ -273,7 +279,8 @@ fn a_candidate_drawn_ahead_of_need_cannot_fail_the_run() {
             .with_partial_solution(PartialSolution::new("always wrong", wrong_when("true")))
             .with_min_failures(1)
             .with_jobs(jobs)
-            .run_mode(Mode::Files)
+            .run_report(Mode::Files)
+            .into_result()
             .unwrap();
         assert_eq!(test_files(dir.path()).len(), 2, "with {jobs} jobs");
     }

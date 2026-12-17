@@ -12,7 +12,7 @@ use indicatif_log_bridge::LogWrapper;
 use log::{error, info};
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Once;
 
 pub const DEFAULT_SEED: u64 = 0x455A_4350_5345_4544;
@@ -21,8 +21,17 @@ pub const MAX_DEFAULT_JOBS: usize = 4;
 
 static LOGGER_INIT: Once = Once::new();
 
-/// `(test, subtask, test_in_subtask)`, all from zero.
-type FileNamer = Box<dyn Fn(usize, usize, usize) -> String>;
+type FileNamer = Box<dyn Fn(TestId) -> String>;
+
+/// Where a test stands, for naming its files. Everything counts from zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct TestId {
+    /// Over all subtasks.
+    pub index: usize,
+    pub subtask: usize,
+    pub index_in_subtask: usize,
+}
 
 pub struct Task<T: ToOutput> {
     pub(crate) name: String,
@@ -54,18 +63,18 @@ pub struct Task<T: ToOutput> {
 impl<T: ToOutput> Task<T> {
     /// The tests, the archive and the build folder go under `path`.
     #[must_use]
-    pub fn new(name: &str, path: &Path) -> Self {
+    pub fn new<P: Into<PathBuf>>(name: &str, path: P) -> Self {
+        let path = path.into();
         Self {
             name: name.to_owned(),
-            problem_path: path.to_owned(),
             tests_path: path.join("tests"),
             tests_archive_path: path.join("tests.zip"),
             build_folder_path: path.join("build"),
             limits: Limits::new().with_time_ms(5000),
             seed: SeedChoice::Fixed(DEFAULT_SEED),
             reproducibility_checks: None,
-            input_file_name: Box::new(|test, subtask, _| format!("test.{:02}.{:03}.in", subtask + 1, test + 1)),
-            output_file_name: Box::new(|test, subtask, _| format!("test.{:02}.{:03}.out", subtask + 1, test + 1)),
+            input_file_name: Box::new(|id| format!("test.{:02}.{:03}.in", id.subtask + 1, id.index + 1)),
+            output_file_name: Box::new(|id| format!("test.{:02}.{:03}.out", id.subtask + 1, id.index + 1)),
             subtasks: Vec::new(),
             solution_source: String::new(),
             solutions: Vec::new(),
@@ -79,13 +88,14 @@ impl<T: ToOutput> Task<T> {
             timing_retries: 0,
             jobs: None,
             logger: MultiProgress::new(),
+            problem_path: path,
         }
     }
 
     #[must_use]
-    pub fn with_solution_source(mut self, source: &str) -> Self {
+    pub fn with_solution<S: Into<String>>(mut self, source: S) -> Self {
         assert_eq!(self.solution_source, "", "the official solution was set twice");
-        self.solution_source = source.to_owned();
+        self.solution_source = source.into();
         self
     }
 
@@ -93,8 +103,8 @@ impl<T: ToOutput> Task<T> {
     /// accepts by exiting with 0 and rejects with 1 or 2, as testlib checkers do; any other ending is
     /// an error. Without one, whitespace-separated tokens are compared.
     #[must_use]
-    pub fn with_checker(mut self, source: &str) -> Self {
-        self.checker = Check::Program(source.to_owned());
+    pub fn with_checker<S: Into<String>>(mut self, source: S) -> Self {
+        self.checker = Check::Program(source.into());
         self
     }
 
@@ -108,8 +118,8 @@ impl<T: ToOutput> Task<T> {
     /// holds one and one space otherwise, and the text ends in a newline. Stubs are served with the
     /// setting they were written with.
     #[must_use]
-    pub const fn trim_whitespace(mut self, trim_whitespace: bool) -> Self {
-        self.trim_whitespace = trim_whitespace;
+    pub const fn with_normalised_whitespace(mut self, normalise: bool) -> Self {
+        self.trim_whitespace = normalise;
         self
     }
 
@@ -136,21 +146,21 @@ impl<T: ToOutput> Task<T> {
     }
 
     #[must_use]
-    pub fn with_build_folder_path(mut self, path: PathBuf) -> Self {
-        self.build_folder_path = path;
+    pub fn with_build_dir<P: Into<PathBuf>>(mut self, path: P) -> Self {
+        self.build_folder_path = path.into();
         self
     }
 
     /// Emptied by every run.
     #[must_use]
-    pub fn with_tests_path(mut self, path: PathBuf) -> Self {
-        self.tests_path = path;
+    pub fn with_tests_dir<P: Into<PathBuf>>(mut self, path: P) -> Self {
+        self.tests_path = path.into();
         self
     }
 
     #[must_use]
-    pub fn with_tests_archive_path(mut self, path: PathBuf) -> Self {
-        self.tests_archive_path = path;
+    pub fn with_archive_path<P: Into<PathBuf>>(mut self, path: P) -> Self {
+        self.tests_archive_path = path.into();
         self
     }
 
@@ -168,15 +178,15 @@ impl<T: ToOutput> Task<T> {
         self
     }
 
-    /// From `(test, subtask, test_in_subtask)`, all counted from zero. Names have to be distinct.
+    /// Names have to be distinct.
     #[must_use]
-    pub fn with_input_file_name<F: Fn(usize, usize, usize) -> String + 'static>(mut self, f: F) -> Self {
+    pub fn with_input_file_name<F: Fn(TestId) -> String + 'static>(mut self, f: F) -> Self {
         self.input_file_name = Box::new(f);
         self
     }
 
     #[must_use]
-    pub fn with_output_file_name<F: Fn(usize, usize, usize) -> String + 'static>(mut self, f: F) -> Self {
+    pub fn with_output_file_name<F: Fn(TestId) -> String + 'static>(mut self, f: F) -> Self {
         self.output_file_name = Box::new(f);
         self
     }
@@ -233,7 +243,7 @@ impl<T: ToOutput> Task<T> {
     /// that a run is not repeated while the program, the input, the official output, the checker and
     /// the limits stay the same. `--no-cache` turns it off.
     #[must_use]
-    pub const fn with_outcome_cache(mut self, cache: bool) -> Self {
+    pub const fn with_cache(mut self, cache: bool) -> Self {
         self.outcome_cache = cache;
         self
     }
@@ -289,12 +299,8 @@ impl<T: ToOutput> Task<T> {
         report.into_result()
     }
 
-    /// Ignores the command line.
-    pub fn run_mode(self, mode: Mode) -> Result<()> {
-        self.run_report(mode).into_result()
-    }
-
-    /// As [`run_mode`](Self::run_mode), returning what the run found, its error included.
+    /// Ignores the command line and returns what the run found, its error included;
+    /// [`Report::into_result`] gives the error alone.
     #[must_use]
     pub fn run_report(self, mode: Mode) -> Report {
         let seed = self.seed;

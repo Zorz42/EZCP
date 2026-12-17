@@ -6,7 +6,7 @@ use crate::{Counted, Mode, Subtask, ToOutput, array_generator, array_generator_c
 fn test_array_generator_in_a_task() {
     let solution = "#include <iostream>\nint main() { int n; std::cin >> n; for (int i = 0; i < n; i++) { int a; std::cin >> a; } std::cout << \"1\\n\"; }";
     let (_dir, task) = test_task();
-    task.with_solution_source(solution)
+    task.with_solution(solution)
         .with_subtask(
             Subtask::new(0, "")
                 .with_test(5, array_generator(1..=100, 1..=100))
@@ -16,7 +16,8 @@ fn test_array_generator_in_a_task() {
         )
         .with_subtask(Subtask::new(0, "").with_test(5, array_generator(42..=42, 1..=100)).with_test(5, array_generator(42..=42, 100..=100)))
         .with_subtask(Subtask::new(0, "").with_test(5, array_generator(1..=100, 47..=47)).with_test(5, array_generator(1..=1, 47..=47)))
-        .run_mode(Mode::Files)
+        .run_report(Mode::Files)
+        .into_result()
         .unwrap();
 }
 
