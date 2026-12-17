@@ -10,9 +10,9 @@ fn no_arguments_means_files_mode() {
 
 #[test]
 fn report_options_are_recognised() {
-    let options = CliOptions::parse(["--keep-going", "--no-cache", "--json"]).unwrap();
-    assert!(options.keep_going && options.no_cache && options.json);
-    assert!(!CliOptions::parse(["--fail-fast"]).unwrap().keep_going);
+    let options = CliOptions::parse(["--no-cache", "--json"]).unwrap();
+    assert!(options.no_cache && options.json);
+    assert!(CliOptions::parse(["--keep-going"]).is_err(), "it always keeps going now");
 }
 
 #[test]

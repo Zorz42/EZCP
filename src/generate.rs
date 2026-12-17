@@ -14,6 +14,7 @@ use crate::subtask::Fault;
 use crate::verdict::{Verdict, official_output};
 use crate::whitespace::trim_whitespace_owned;
 use crate::{Error, Result, Subtask, Task, ToOutput};
+use console::style;
 use cpprunner::{RunHandle, RunResult, Runner};
 use log::{error, info, warn};
 use std::collections::HashSet;
@@ -67,7 +68,7 @@ struct Generation<'task, T: ToOutput> {
     subtask: &'task Subtask<T>,
     official: &'task str,
     /// The partial solutions meant to pass this subtask and not yet seen failing it, and those meant
-    /// to fail it.
+    /// to fail it; neither has any that did other than declared.
     good: Vec<IndexedProgram<'task>>,
     bad: Vec<IndexedProgram<'task>>,
     /// How many tests each solution meant to fail has to fail; indexed like `Task::solutions`.
@@ -89,18 +90,43 @@ impl<T: ToOutput> Task<T> {
             .map_err(|fault| fault.into_error(subtask_idx, generator, seed))
     }
 
-    pub(crate) fn passes_extra_subtask(&self, solution: usize, subtask: usize) -> Error {
-        Error::PartialSolutionPasses {
-            solution,
-            solution_name: self.solutions[solution].name.clone(),
-            subtask,
-            subtask_name: self.subtasks[subtask].name.clone(),
-        }
+    /// Logs the mismatch and records it, which leaves the solution out of the rest of the run.
+    pub(crate) fn record_mismatch(&self, mismatches: &mut Vec<Mismatch>, mismatch: Mismatch) {
+        let solution = mismatch.solution();
+        let name = &self.solutions[solution].name;
+        let message = match &mismatch {
+            Mismatch::Fails { subtask, verdict, test, .. } => format!(
+                "Partial solution {} ({name}) got {} on the test of generator {} of subtask {} ({}) with seed {:#018x}, which it is declared to pass",
+                solution + 1,
+                verdict.code(),
+                test.generator + 1,
+                subtask + 1,
+                self.subtasks[*subtask].name,
+                test.seed
+            ),
+            Mismatch::Passes { subtask, .. } => format!(
+                "Partial solution {} ({name}) passes subtask {} ({}), which it is declared to fail",
+                solution + 1,
+                subtask + 1,
+                self.subtasks[*subtask].name
+            ),
+        };
+        error!("{}", style(message).red().bright());
+        mismatches.push(mismatch);
+    }
+
+    pub(crate) fn has_mismatch(mismatches: &[Mismatch], solution: usize) -> bool {
+        mismatches.iter().any(|mismatch| mismatch.solution() == solution)
     }
 
     pub(crate) fn create_tests_for_subtask(&self, subtask_idx: usize, rng: &mut Rng, runner: &Runner, official: &str, partials: &[&str], mismatches: &mut Vec<Mismatch>) -> Result<Vec<GeneratedTest>> {
         let subtask = &self.subtasks[subtask_idx];
-        let (good, bad): (Vec<IndexedProgram>, Vec<IndexedProgram>) = partials.iter().copied().enumerate().partition(|&(i, _)| !self.solutions[i].should_fail(subtask_idx));
+        let (good, bad): (Vec<IndexedProgram>, Vec<IndexedProgram>) = partials
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|&(i, _)| !Self::has_mismatch(mismatches, i))
+            .partition(|&(i, _)| !self.solutions[i].should_fail(subtask_idx));
         let default_target = subtask.min_failures_per_solution.unwrap_or(self.min_failures_per_solution);
         let targets = self
             .solutions
@@ -131,7 +157,7 @@ impl<T: ToOutput> Task<T> {
         generation.generate_initial_tests(rng, &found_progress_bar)?;
         generation.hunt_for_failures(rng, &found_progress_bar, &tries_progress_bar)?;
         if !generation.tests.is_empty() {
-            generation.report_failures()?;
+            generation.report_failures();
         }
 
         let mut tests = generation.tests;
@@ -235,9 +261,9 @@ impl<'task, T: ToOutput> Generation<'task, T> {
         std::fs::write(&path, contents).map_err(Error::io(&path))
     }
 
-    /// Waits for the candidate's runs. The official solution failing is an error, and so is a solution
-    /// meant to pass failing, unless the task keeps going. Returns the test, whether such a solution
-    /// failed it, and which of `bad` did.
+    /// Waits for the candidate's runs. The official solution failing is an error; a solution meant to
+    /// pass failing is recorded. Returns the test, whether such a solution failed it, and which of
+    /// `bad` did.
     fn judge(&mut self, generator: usize, seed: u64, run: Run, bad: &[IndexedProgram]) -> Result<(GeneratedTest, bool, Vec<usize>)> {
         let official = match run.official {
             Ok(official) => official,
@@ -275,8 +301,8 @@ impl<'task, T: ToOutput> Generation<'task, T> {
         Ok((test, good_failed, bad_failed))
     }
 
-    /// Records a solution meant to pass the subtask failing a test of it. That ends the run, unless the
-    /// task keeps going, when the solution is no longer run on this subtask.
+    /// Records a solution meant to pass the subtask failing a test of it, which leaves it out of the
+    /// rest of the run. The first such test is written out to debug it with.
     fn good_failed(&mut self, solution: usize, verdict: Verdict, generator: usize, seed: u64, input: &str, expected: &str) -> Result<()> {
         let Some(&(_, program)) = self.good.iter().find(|&&(i, _)| i == solution) else { return Ok(()) };
         self.good.retain(|&(i, _)| i != solution);
@@ -292,13 +318,17 @@ impl<'task, T: ToOutput> Generation<'task, T> {
             expected: excerpt(expected),
             output: output.as_deref().map(excerpt),
         };
-        self.mismatches.push(Mismatch::Fails {
-            solution,
-            subtask: self.subtask_idx,
-            verdict,
-            test,
-        });
-        if self.task.keep_going {
+        let first = !self.mismatches.iter().any(|mismatch| matches!(mismatch, Mismatch::Fails { .. }));
+        self.task.record_mismatch(
+            self.mismatches,
+            Mismatch::Fails {
+                solution,
+                subtask: self.subtask_idx,
+                verdict,
+                test,
+            },
+        );
+        if !first {
             return Ok(());
         }
 
@@ -310,15 +340,7 @@ impl<'task, T: ToOutput> Generation<'task, T> {
             None if wrong_output.is_file() => std::fs::remove_file(&wrong_output).map_err(Error::io(&wrong_output))?,
             None => {}
         }
-        Err(Error::PartialSolutionFails {
-            solution,
-            solution_name: self.task.solutions[solution].name.clone(),
-            subtask: self.subtask_idx,
-            subtask_name: self.subtask.name.clone(),
-            generator,
-            seed,
-            verdict,
-        })
+        Ok(())
     }
 
     /// Returns the test, and whether it broke a solution: one meant to pass, or a bad one that still
@@ -419,18 +441,19 @@ impl<'task, T: ToOutput> Generation<'task, T> {
         }
     }
 
-    /// A bad solution that failed nothing passes the subtask, which is found now rather than after the
-    /// remaining subtasks. Falling short of the target only weakens the tests, so that is logged.
-    fn report_failures(&mut self) -> Result<()> {
+    /// A bad solution that failed nothing passes the subtask, which is found now rather than in the
+    /// final run, so it is left out of the remaining subtasks. Falling short of the target only
+    /// weakens the tests, so that is logged.
+    fn report_failures(&mut self) {
         let passing: Vec<_> = self.bad.iter().map(|&(i, _)| i).filter(|&i| self.targets[i] > 0 && self.failures[i] == 0).collect();
         for i in passing {
-            self.mismatches.push(Mismatch::Passes {
-                solution: i,
-                subtask: self.subtask_idx,
-            });
-            if !self.task.keep_going {
-                return Err(self.task.passes_extra_subtask(i, self.subtask_idx));
-            }
+            self.task.record_mismatch(
+                self.mismatches,
+                Mismatch::Passes {
+                    solution: i,
+                    subtask: self.subtask_idx,
+                },
+            );
         }
 
         for &(i, _) in self.bad.iter().filter(|&&(i, _)| self.failures[i] > 0 && self.owes(i)) {
@@ -444,6 +467,5 @@ impl<'task, T: ToOutput> Generation<'task, T> {
                 self.task.solutions[i].name
             );
         }
-        Ok(())
     }
 }

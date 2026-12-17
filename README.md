@@ -141,12 +141,10 @@ list each solution's slowest time and largest memory on every subtask.
 | `--seed <value>` | Master seed: a number, `0x`-prefixed hex, or `random`. |
 | `--jobs <count>` | Solutions run at once: one per CPU core, at most 4. The tests do not depend on it. |
 | `--fail-fast` | In the final run, stop a partial solution on a subtask it should fail at its first failure there, instead of spending the time limit on every test. |
-| `--keep-going` | Record every partial solution that does other than declared instead of stopping at the first; no tests are written if one does. |
 | `--no-cache` | Run every solution again, rather than reuse the outcomes kept in the build folder while the program, input, official output, checker and limits stay the same. |
 | `--json` | Print what the run found as one JSON object on stdout. |
 
-`with_seed`, `with_jobs`, `with_fail_fast`, `with_keep_going` and `with_cache` set the same in
-code. `RUST_LOG` sets how much is logged (`info` by default; `RUST_LOG=debug` for more, `off` for
+`with_seed`, `with_jobs`, `with_fail_fast` and `with_cache` set the same in code. `RUST_LOG` sets how much is logged (`info` by default; `RUST_LOG=debug` for more, `off` for
 nothing).
 
 ## For programs

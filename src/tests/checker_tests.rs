@@ -1,6 +1,6 @@
-use crate::report::Verdict;
-use crate::tests::test_task;
-use crate::{Error, Mode, PartialSolution, Result, Subtask, Task};
+use crate::report::{Mismatch, Report, Verdict};
+use crate::tests::{mismatches, test_task};
+use crate::{Error, Mode, PartialSolution, Subtask, Task};
 
 fn printing(output: &str) -> String {
     format!("#include <iostream>\nint main() {{ std::cout << \"{output}\"; }}")
@@ -17,7 +17,7 @@ fn checker(accepts: &str) -> String {
 }
 
 /// Runs `main` and the partial solutions on one subtask of two empty tests.
-fn run(checker: Option<String>, main: &str, partials: &[(&str, &[usize])]) -> Result<()> {
+fn run(checker: Option<String>, main: &str, partials: &[(&str, &[usize])]) -> Report {
     let (_dir, task) = test_task();
     let mut task = task
         .with_solution(main)
@@ -31,46 +31,45 @@ fn run(checker: Option<String>, main: &str, partials: &[(&str, &[usize])]) -> Re
         .iter()
         .fold(task, |task, (source, passes)| task.with_partial_solution(PartialSolution::new("partial", *source).passes(passes)))
         .run_report(Mode::Files)
-        .into_result()
 }
 
 #[test]
 fn default_checker_accepts_trailing_whitespace() {
-    run(None, &printing("42\\n"), &[(&printing("42\\n\\n"), &[0])]).unwrap();
+    run(None, &printing("42\\n"), &[(&printing("42\\n\\n"), &[0])]).into_result().unwrap();
 }
 
 #[test]
 fn default_checker_rejects_different_output() {
-    run(None, &printing("1\\n"), &[(&printing("2\\n"), &[])]).unwrap();
+    run(None, &printing("1\\n"), &[(&printing("2\\n"), &[])]).into_result().unwrap();
 }
 
 #[test]
 fn exact_checker_rejects_trailing_whitespace() {
-    run(Some(checker("output == official")), &printing("42\\n"), &[(&printing("42   \\n"), &[])]).unwrap();
+    run(Some(checker("output == official")), &printing("42\\n"), &[(&printing("42   \\n"), &[])]).into_result().unwrap();
 }
 
 #[test]
 fn always_accept_checker_accepts_any_output() {
-    run(Some(checker("true")), &printing("42\\n"), &[(&printing("0\\n"), &[0])]).unwrap();
+    run(Some(checker("true")), &printing("42\\n"), &[(&printing("0\\n"), &[0])]).into_result().unwrap();
 }
 
 /// Nothing can break the bad solution, so the run has to fail.
 #[test]
 fn always_accept_checker_with_bad_solution() {
-    let result = run(Some(checker("true")), &printing("1\\n"), &[(&printing("999\\n"), &[])]);
-    assert!(matches!(result, Err(Error::PartialSolutionPasses { subtask: 0, solution: 0, .. })), "got {result:?}");
+    let mismatches = mismatches(run(Some(checker("true")), &printing("1\\n"), &[(&printing("999\\n"), &[])]));
+    assert!(matches!(mismatches.as_slice(), [Mismatch::Passes { subtask: 0, solution: 0 }]), "got {mismatches:?}");
 }
 
 #[test]
 fn always_reject_checker_errors_on_main_solution() {
-    let result = run(Some(checker("false")), &printing("1\\n"), &[]);
+    let result = run(Some(checker("false")), &printing("1\\n"), &[]).into_result();
     assert!(matches!(result, Err(Error::OfficialSolutionFailed { verdict: Verdict::WrongAnswer, .. })), "got {result:?}");
 }
 
 #[test]
 fn checker_rejects_good_partial_solution_errors() {
-    let result = run(Some(checker("output.rfind(\"main\", 0) == 0")), &printing("main\\n"), &[(&printing("partial\\n"), &[0])]);
-    assert!(matches!(result, Err(Error::PartialSolutionFails { .. })), "got {result:?}");
+    let mismatches = mismatches(run(Some(checker("output.rfind(\"main\", 0) == 0")), &printing("main\\n"), &[(&printing("partial\\n"), &[0])]));
+    assert!(matches!(mismatches.as_slice(), [Mismatch::Fails { verdict: Verdict::WrongAnswer, .. }]), "got {mismatches:?}");
 }
 
 #[test]
@@ -105,12 +104,12 @@ fn a_checker_reads_the_input() {
 
 #[test]
 fn a_failing_checker_is_an_error() {
-    let result = run(Some("int main() { return 7; }".to_owned()), &printing("1\\n"), &[]);
+    let result = run(Some("int main() { return 7; }".to_owned()), &printing("1\\n"), &[]).into_result();
     assert!(matches!(result, Err(Error::CheckerFailed { .. })), "got {result:?}");
 }
 
 #[test]
 fn a_checker_that_does_not_compile_is_an_error() {
-    let result = run(Some("int main() { nope }".to_owned()), &printing("1\\n"), &[]);
+    let result = run(Some("int main() { nope }".to_owned()), &printing("1\\n"), &[]).into_result();
     assert!(matches!(result, Err(Error::CompileFailed { .. })), "got {result:?}");
 }

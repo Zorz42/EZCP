@@ -1,7 +1,7 @@
-use crate::report::Verdict;
+use crate::report::{Mismatch, Verdict};
 use crate::rng::Rng;
 use crate::task::DEFAULT_SEED;
-use crate::tests::{DOUBLE, test_files, test_task, wrong_when};
+use crate::tests::{DOUBLE, mismatches, test_files, test_task, wrong_when};
 use crate::{Error, Mode, PartialSolution, Subtask, Task};
 use std::path::Path;
 
@@ -84,13 +84,14 @@ fn fail_fast_skips_the_tests_after_the_first_failure() {
 fn fail_fast_still_catches_a_partial_solution_that_passes_too_much() {
     let (_dir, task) = test_task();
     // The hunt is off, so only the final run can notice.
-    let result = two_subtasks(task)
-        .with_partial_solution(PartialSolution::new("secretly right", DOUBLE).passes(&[0]))
-        .with_min_failures(0)
-        .with_fail_fast(true)
-        .run_report(Mode::Files)
-        .into_result();
-    assert!(matches!(result, Err(Error::PartialSolutionPasses { subtask: 1, solution: 1, .. })), "got {result:?}");
+    let mismatches = mismatches(
+        two_subtasks(task)
+            .with_partial_solution(PartialSolution::new("secretly right", DOUBLE).passes(&[0]))
+            .with_min_failures(0)
+            .with_fail_fast(true)
+            .run_report(Mode::Files),
+    );
+    assert!(matches!(mismatches.as_slice(), [Mismatch::Passes { subtask: 1, solution: 1 }]), "got {mismatches:?}");
 }
 
 const ALLOCATE: &str = "#include <iostream>\n#include <vector>
@@ -138,15 +139,23 @@ fn an_official_solution_over_the_memory_limit_is_an_error() {
 #[test]
 fn a_partial_solution_meant_to_pass_but_over_the_memory_limit_is_named() {
     let (_dir, task) = test_task();
-    let result = megabytes(task, 8, 150)
-        .with_solution(FRUGAL)
-        .with_partial_solution(PartialSolution::new("hungry", ALLOCATE).passes(&[0, 1]))
-        .run_report(Mode::Files)
-        .into_result();
-    let Err(Error::PartialSolutionFails { verdict, subtask, .. }) = &result else {
-        unreachable!("got {result:?}")
-    };
-    assert_eq!((*verdict, *subtask), (Verdict::MemoryLimitExceeded, 1));
+    let mismatches = mismatches(
+        megabytes(task, 8, 150)
+            .with_solution(FRUGAL)
+            .with_partial_solution(PartialSolution::new("hungry", ALLOCATE).passes(&[0, 1]))
+            .run_report(Mode::Files),
+    );
+    assert!(
+        matches!(
+            mismatches.as_slice(),
+            [Mismatch::Fails {
+                verdict: Verdict::MemoryLimitExceeded,
+                subtask: 1,
+                ..
+            }]
+        ),
+        "got {mismatches:?}"
+    );
 }
 
 #[test]

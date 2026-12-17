@@ -15,11 +15,13 @@ subtasks and fail the rest. Running the binary writes, under the task's path:
 | `tests.zip` | the same files |
 | `results.txt` | master seed, each solution's points and verdicts per subtask, test counts and size |
 | `build/` | compiled solutions, cached by source |
-| `failing_test.in`, `failing_test_correct_output.out`, `failing_test_wrong_output.out` | after the official solution or a partial solution meant to pass fails, the test it failed |
+| `failing_test.in`, `failing_test_correct_output.out`, `failing_test_wrong_output.out` | after the official solution fails, or the first partial solution meant to pass that fails, the test it failed |
 
 The partial solutions are how a test set is proven strong. EZCP keeps hunting for tests until each
 partial solution has failed at least 5 tests of every subtask it is declared to fail, and fails the
-run if one cannot be made to fail there at all. Write one for every way a contestant can go wrong
+run if one cannot be made to fail there at all. A partial solution that does other than declared is
+logged as soon as it is found and left out of the rest of the run, which carries on so that one run
+finds every such solution, and then ends with `DeclarationsMismatch` without writing tests. Write one for every way a contestant can go wrong
 that a subtask is meant to catch: too slow, overflow, a wrong greedy, a missed edge case.
 
 ## A complete task
@@ -238,12 +240,10 @@ match rng.weighted_index(&[3, 2, 2, 1, 1]) {
 | `CompileFailed` | A C++ source did not compile; the message has the compiler's output. |
 | `OfficialSolutionFailed` | The official solution failed on a test (`failing_test.in`); `verdict` says how. Either it is wrong or slow, or the generator breaks the constraints: add or tighten the validator. `WrongAnswer` means the checker rejected its own output. |
 | `CheckerFailed` | The checker crashed, ran out of time or exited with a code other than 0, 1 or 2. |
-| `PartialSolutionFails` | A partial solution failed a subtask it is declared to pass (verdict and generator in the message, test in the `failing_test*` files). Fix the solution, its subtask list, or the generator. |
-| `PartialSolutionPasses` | No test of a subtask breaks a partial solution meant to fail it. Add a generator aimed at its weakness (count 0 if it should only hunt), raise `with_max_tries`, or fix the subtask list. |
 | `InvalidSubtaskIndex` | A subtask index counted from one. |
 | `GeneratorNotReproducible` | A generator uses randomness other than its `rng`. |
 | `GeneratorPanicked`, `ValidatorRejected` | A generator panicked, or a validator rejected its test: the subtask, generator, seed and message say which. |
-| `DeclarationsMismatch` | With `--keep-going`: partial solutions do other than declared; the report (`--json`) lists each. |
+| `DeclarationsMismatch` | Partial solutions do other than declared; the log and the report (`--json`) list each. One that failed a subtask it is declared to pass names the verdict, generator and seed, and the first such test is in the `failing_test*` files: fix the solution, its subtask list, or the generator. One that passes a subtask it is declared to fail has no test there that breaks it: add a generator aimed at its weakness (count 0 if it should only hunt), raise `with_max_tries`, or fix the subtask list. |
 | `DuplicateFileName` | Custom file names collide. |
 
 Warnings that do not fail the run but weaken the tests: "only has X of the Y tests that partial

@@ -1,7 +1,7 @@
 use crate::report::{Mismatch, Verdict};
 use crate::rng::Rng;
-use crate::tests::{DOUBLE, test_files, test_task, wrong_when};
-use crate::{Error, Mode, PartialSolution, Subtask, Task};
+use crate::tests::{DOUBLE, mismatches, test_files, test_task, wrong_when};
+use crate::{Mode, PartialSolution, Subtask, Task};
 use serde_json::{Value, json};
 
 fn number(range: std::ops::RangeInclusive<i64>) -> impl Fn(&mut Rng) -> String + Send + Sync {
@@ -15,7 +15,7 @@ fn two_subtasks(task: Task<String>) -> Task<String> {
 }
 
 #[test]
-fn keep_going_records_every_mismatch_and_writes_no_tests() {
+fn every_mismatch_is_recorded_and_no_tests_are_written() {
     let (dir, task) = test_task();
     let report = two_subtasks(task)
         // Declared to pass the large subtask, which it fails.
@@ -23,26 +23,26 @@ fn keep_going_records_every_mismatch_and_writes_no_tests() {
         // Declared to fail the small subtask, which it passes.
         .with_partial_solution(PartialSolution::new("correct", DOUBLE).passes(&[1]))
         .with_max_tries(10)
-        .with_keep_going(true)
         .run_report(Mode::Files);
 
-    assert!(matches!(report.error, Some(Error::DeclarationsMismatch { count: 2 })), "got {:?}", report.error);
-    // In the order the subtasks are generated.
-    assert!(matches!(report.mismatches.first(), Some(Mismatch::Passes { solution: 1, subtask: 0 })), "got {:?}", report.mismatches);
-    let Some(Mismatch::Fails {
-        solution: 0,
-        subtask: 1,
-        verdict: Verdict::WrongAnswer,
-        test,
-    }) = report.mismatches.get(1)
+    // Neither is run on anything once it has a mismatch.
+    assert!(report.partials.iter().all(|partial| partial.results.is_empty()), "got {:?}", report.partials);
+    // In the order the subtasks are generated; the second is not reported again on the large one.
+    let mismatches = mismatches(report);
+    let [
+        Mismatch::Passes { solution: 1, subtask: 0 },
+        Mismatch::Fails {
+            solution: 0,
+            subtask: 1,
+            verdict: Verdict::WrongAnswer,
+            test,
+        },
+    ] = mismatches.as_slice()
     else {
-        unreachable!("got {:?}", report.mismatches);
+        unreachable!("got {mismatches:?}");
     };
     assert!(test.input.trim().parse::<i64>().unwrap() > 100);
     assert_eq!(test.output.as_deref().map(str::trim), test.input.trim().parse::<i64>().ok().map(|n| (2 * n + 1).to_string()).as_deref());
-    // Both still ran on every finished test.
-    assert!(report.partials[0].results[0].passed() && !report.partials[0].results[1].passed());
-    assert!(report.partials[1].results[0].passed() && report.partials[1].results[1].passed());
     assert_eq!(test_files(dir.path()), []);
 }
 

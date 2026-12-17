@@ -1,4 +1,5 @@
-use crate::tests::{DOUBLE, test_files};
+use crate::report::Mismatch;
+use crate::tests::{DOUBLE, mismatches, test_files};
 use crate::{Error, Mode, PartialSolution, Subtask, Task};
 use std::path::Path;
 use tempfile::TempDir;
@@ -151,11 +152,8 @@ fn seed_mode_still_verifies_partial_solutions() {
     let dir = TempDir::new().unwrap();
     let task = build_task(dir.path()).with_partial_solution(PartialSolution::new("always 2", PARTIAL).passes(&[0, 1]));
 
-    let err = task.run_report(Mode::Seeds).into_result().unwrap_err();
-    assert!(
-        matches!(err, Error::PartialSolutionPasses { .. } | Error::PartialSolutionFails { .. }),
-        "expected the partial solution to be caught, got {err}"
-    );
+    let mismatches = mismatches(task.run_report(Mode::Seeds));
+    assert!(matches!(mismatches.as_slice(), [Mismatch::Fails { subtask: 1, .. }]), "got {mismatches:?}");
     assert!(test_files(dir.path()).is_empty(), "a failed run should not leave tests behind");
     assert!(!dir.path().join("tests.zip").exists(), "a failed run should not leave an archive behind");
 }

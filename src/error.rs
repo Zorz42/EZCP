@@ -38,31 +38,6 @@ pub enum Error {
     #[error("The official solution got {} on the test of generator {} of subtask {} with seed {seed:#018x}", verdict.code(), generator + 1, subtask + 1)]
     OfficialSolutionFailed { subtask: usize, generator: usize, seed: u64, verdict: Verdict },
 
-    #[error("Partial solution {} ({solution_name}) passes subtask {} ({subtask_name}), which it is declared to fail", solution + 1, subtask + 1)]
-    PartialSolutionPasses {
-        solution: usize,
-        solution_name: String,
-        subtask: usize,
-        subtask_name: String,
-    },
-
-    #[error(
-        "Partial solution {} ({solution_name}) got {} on the test of generator {} of subtask {} ({subtask_name}) with seed {seed:#018x}, which it is declared to pass",
-        solution + 1,
-        verdict.code(),
-        generator + 1,
-        subtask + 1
-    )]
-    PartialSolutionFails {
-        solution: usize,
-        solution_name: String,
-        subtask: usize,
-        subtask_name: String,
-        generator: usize,
-        seed: u64,
-        verdict: Verdict,
-    },
-
     #[error("The task has no official solution")]
     MissingSolution,
 
@@ -97,8 +72,9 @@ pub enum Error {
     #[error("The validator of subtask {} rejected the test of generator {} on seed {seed:#018x}: {message}", subtask + 1, generator + 1)]
     ValidatorRejected { subtask: usize, generator: usize, seed: u64, message: String },
 
-    /// Only with keep-going, which records every mismatch instead of stopping at the first.
-    #[error("{count} declarations of partial solutions do not match what they do; the report lists them")]
+    /// Partial solutions did other than declared; [`Report::mismatches`](crate::Report::mismatches)
+    /// lists each, and no tests were written.
+    #[error("{count} declarations of partial solutions do not match what they do; the log and the report list them")]
     DeclarationsMismatch { count: usize },
 
     #[error(
@@ -126,8 +102,6 @@ impl Error {
             Self::RunFailed { .. } => "RunFailed",
             Self::CheckerFailed { .. } => "CheckerFailed",
             Self::OfficialSolutionFailed { .. } => "OfficialSolutionFailed",
-            Self::PartialSolutionPasses { .. } => "PartialSolutionPasses",
-            Self::PartialSolutionFails { .. } => "PartialSolutionFails",
             Self::MissingSolution => "MissingSolution",
             Self::InvalidArguments { .. } => "InvalidArguments",
             Self::InvalidStub { .. } => "InvalidStub",

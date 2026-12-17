@@ -165,33 +165,21 @@ impl<T: ToOutput> Task<T> {
         Ok(())
     }
 
-    /// Runs each partial solution on the finished tests. Generation only finds one passing a subtask
-    /// it should fail when it runs out of tries, so this records the rest.
+    /// Runs each partial solution that has done as declared so far on the finished tests. Generation
+    /// only finds one passing a subtask it should fail when it runs out of tries, so this records the
+    /// rest.
     fn run_partial_solutions(&self, all_tests: &[Vec<GeneratedTest>], runner: &Runner, partials: &[&str], report: &mut Report) -> Result<()> {
         for (i, (solution, &program)) in self.solutions.iter().zip(partials).enumerate() {
+            if Self::has_mismatch(&report.mismatches, i) {
+                self.log_result(&format!("Skipping partial solution {}: {}, which does other than declared", i + 1, solution.name))?;
+                continue;
+            }
             self.log_result(&format!("Running partial solution {}: {}", i + 1, solution.name))?;
             let results = self.run_solution_on_tests(all_tests, runner, program, &|subtask_idx| solution.should_fail(subtask_idx))?;
             for subtask_idx in (0..self.subtasks.len()).filter(|&idx| results[idx].passed() && solution.should_fail(idx)) {
-                let recorded = |mismatch: &Mismatch| matches!(*mismatch, Mismatch::Passes { solution, subtask } if solution == i && subtask == subtask_idx);
-                if !report.mismatches.iter().any(recorded) {
-                    report.mismatches.push(Mismatch::Passes { solution: i, subtask: subtask_idx });
-                }
-                if !self.keep_going {
-                    return Err(self.passes_extra_subtask(i, subtask_idx));
-                }
+                self.record_mismatch(&mut report.mismatches, Mismatch::Passes { solution: i, subtask: subtask_idx });
             }
-            let failed_already = |idx: usize| {
-                report
-                    .mismatches
-                    .iter()
-                    .any(|mismatch| matches!(*mismatch, Mismatch::Fails { solution, subtask, .. } if solution == i && subtask == idx))
-            };
-            self.warn_about_unreproduced_passes(
-                &format!("Partial solution {} ({})", i + 1, solution.name),
-                |idx| !solution.should_fail(idx) && !failed_already(idx),
-                &results,
-                all_tests,
-            );
+            self.warn_about_unreproduced_passes(&format!("Partial solution {} ({})", i + 1, solution.name), |idx| !solution.should_fail(idx), &results, all_tests);
             report.partials[i].results = results;
         }
         Ok(())

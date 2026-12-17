@@ -37,7 +37,8 @@ pub struct PartialReport {
     pub name: String,
     /// The subtasks it is declared to pass, sorted.
     pub declared: Vec<usize>,
-    /// On every subtask, once the tests are finished.
+    /// On every subtask, once the tests are finished; empty if it did other than declared, as it is
+    /// then not run on them.
     pub results: Vec<SubtaskResult>,
 }
 
@@ -62,7 +63,7 @@ impl SubtaskResult {
     }
 }
 
-/// A partial solution doing other than declared.
+/// A partial solution doing other than declared. It is not run again for the rest of the run.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 #[non_exhaustive]
@@ -73,6 +74,14 @@ pub enum Mismatch {
     /// No test of a subtask it is declared to fail breaks it.
     #[non_exhaustive]
     Passes { solution: usize, subtask: usize },
+}
+
+impl Mismatch {
+    pub(crate) const fn solution(&self) -> usize {
+        match *self {
+            Self::Fails { solution, .. } | Self::Passes { solution, .. } => solution,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

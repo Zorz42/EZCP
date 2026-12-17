@@ -53,7 +53,6 @@ pub struct Task<T: ToOutput> {
     pub(crate) checker: Check,
     pub(crate) trim_whitespace: bool,
     pub(crate) fail_fast: bool,
-    pub(crate) keep_going: bool,
     pub(crate) outcome_cache: bool,
     pub(crate) timing_retries: usize,
     pub(crate) jobs: Option<usize>,
@@ -83,7 +82,6 @@ impl<T: ToOutput> Task<T> {
             checker: Check::Tokens,
             trim_whitespace: true,
             fail_fast: false,
-            keep_going: false,
             outcome_cache: true,
             timing_retries: 0,
             jobs: None,
@@ -229,16 +227,6 @@ impl<T: ToOutput> Task<T> {
         self
     }
 
-    /// Record every partial solution that does other than declared, rather than stopping at the
-    /// first: one meant to pass is no longer run on the subtask it failed, and the run ends with
-    /// `DeclarationsMismatch` once every solution has run on the tests, which are not written. The
-    /// report lists the mismatches. `--keep-going` turns it on.
-    #[must_use]
-    pub const fn with_keep_going(mut self, keep_going: bool) -> Self {
-        self.keep_going = keep_going;
-        self
-    }
-
     /// On by default: keep the outcomes of the solutions' runs in the build folder and reuse them, so
     /// that a run is not repeated while the program, the input, the official output, the checker and
     /// the limits stay the same. `--no-cache` turns it off.
@@ -289,7 +277,6 @@ impl<T: ToOutput> Task<T> {
         }
         self.jobs = options.jobs.or(self.jobs);
         self.fail_fast |= options.fail_fast;
-        self.keep_going |= options.keep_going;
         self.outcome_cache &= !options.no_cache;
         let seed = options.seed.unwrap_or(self.seed);
         let report = self.report_with(options.mode, seed);

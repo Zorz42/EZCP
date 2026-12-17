@@ -17,7 +17,8 @@ mod subtask_tests;
 mod to_output_tests;
 mod trim_whitespace_tests;
 
-use crate::{Task, ToOutput};
+use crate::report::{Mismatch, Report};
+use crate::{Error, Task, ToOutput};
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -26,6 +27,18 @@ pub const DOUBLE: &str = "#include <iostream>\nint main() { long long n; std::ci
 /// [`DOUBLE`], but one more where `condition` holds.
 pub fn wrong_when(condition: &str) -> String {
     format!("#include <iostream>\nint main() {{ long long n; std::cin >> n; std::cout << (({condition}) ? 2 * n + 1 : 2 * n) << '\\n'; }}")
+}
+
+/// The mismatches of a run that had to end with [`Error::DeclarationsMismatch`] for them.
+pub fn mismatches(report: Report) -> Vec<Mismatch> {
+    let count = report.mismatches.len();
+    assert!(
+        matches!(report.error, Some(Error::DeclarationsMismatch { count: reported }) if reported == count && count > 0),
+        "got {:?} with {:?}",
+        report.error,
+        report.mismatches
+    );
+    report.mismatches
 }
 
 /// In a fresh directory, deleted with the guard.

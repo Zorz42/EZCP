@@ -1,4 +1,5 @@
-use crate::tests::test_task;
+use crate::report::Mismatch;
+use crate::tests::{mismatches, test_task};
 use crate::{Counted, Error, Mode, PartialSolution, Rng, Subtask};
 
 const SUM: &str = "#include <iostream>
@@ -70,7 +71,8 @@ fn test_partial_solution_that_is_never_broken_is_reported() {
         .with_min_failures(1)
         .with_max_tries(3);
 
-    assert!(matches!(task.run_report(Mode::Files).into_result(), Err(Error::PartialSolutionPasses { subtask: 1, solution: 0, .. })));
+    let mismatches = mismatches(task.run_report(Mode::Files));
+    assert!(matches!(mismatches.as_slice(), [Mismatch::Passes { subtask: 1, solution: 0 }]), "got {mismatches:?}");
 }
 
 #[test]

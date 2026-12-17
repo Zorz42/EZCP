@@ -1,7 +1,8 @@
 //! Subtasks whose tests have to break several partial solutions with different weak spots.
 
-use crate::tests::test_task;
-use crate::{Error, Mode, PartialSolution, Subtask};
+use crate::report::Mismatch;
+use crate::tests::{mismatches, test_task};
+use crate::{Mode, PartialSolution, Subtask};
 
 const ECHO: &str = "#include <iostream>\nint main() { int n; std::cin >> n; std::cout << n << std::endl; }";
 
@@ -49,22 +50,18 @@ fn disjoint_weak_spots_still_finish() {
     assert!(inputs.iter().filter(|&&n| n < 25).count() >= 3, "too few tests break the second partial solution: {inputs:?}");
 }
 
-/// Reported right after the first subtask, not after all of them.
+/// Recorded right after the first subtask, and not again for the second.
 #[test]
 fn a_partial_solution_that_never_fails_is_reported_at_its_subtask() {
     let (_dir, task) = test_task();
-    let err = task
+    let report = task
         .with_solution(ECHO)
         .with_subtask(Subtask::new(0, "first").with_test(3, |rng| rng.random_range(0..50).to_string()))
         .with_subtask(Subtask::new(0, "second").with_test(3, |rng| rng.random_range(0..50).to_string()))
         .with_partial_solution(PartialSolution::new("secretly correct", partial("false")))
         .with_min_failures(1)
         .with_max_tries(3)
-        .run_report(Mode::Files)
-        .into_result()
-        .unwrap_err();
-    assert!(
-        matches!(err, Error::PartialSolutionPasses { subtask: 0, solution: 0, .. }),
-        "expected the first subtask to report it, got {err}"
-    );
+        .run_report(Mode::Files);
+    let mismatches = mismatches(report);
+    assert!(matches!(mismatches.as_slice(), [Mismatch::Passes { subtask: 0, solution: 0 }]), "got {mismatches:?}");
 }
