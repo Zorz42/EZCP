@@ -1,6 +1,5 @@
 use crate::tests::{DOUBLE, test_files};
 use crate::{Error, Mode, Subtask, Task};
-use log::LevelFilter;
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -16,7 +15,6 @@ const NUM_TESTS: usize = 7;
 /// [`PARTIAL`] passes the first subtask and fails every test of the second.
 fn build_task(path: &Path) -> Task<String> {
     Task::new("Doubler", path)
-        .with_debug_level(LevelFilter::Off)
         .with_solution_source(DOUBLE)
         .with_subtask(Subtask::new(30, "n = 1").with_test(1, |_rng| "1\n".to_owned()))
         .with_subtask(Subtask::new(70, "n <= 1000000000").with_test(6, |rng| format!("{}\n", rng.random_range(2..=1_000_000_000))))
@@ -96,7 +94,6 @@ fn a_stub_rebuilds_the_file_a_normal_run_wrote() {
 /// A test whose whitespace any normalisation would change.
 fn whitespace_task(path: &Path, trim: bool) -> Task<String> {
     Task::new("Whitespace", path)
-        .with_debug_level(LevelFilter::Off)
         .trim_whitespace(trim)
         .with_solution_source(
             "
@@ -233,7 +230,6 @@ fn a_changed_generator_is_detected() {
     let stub = input_file(dir.path(), "test.02");
 
     let changed = Task::new("Doubler", dir.path())
-        .with_debug_level(LevelFilter::Off)
         .with_solution_source(DOUBLE)
         .with_subtask(Subtask::new(30, "n = 1").with_test(1, |_rng| "1\n".to_owned()))
         .with_subtask(Subtask::new(70, "n <= 1000000000").with_test(6, |_rng| "777\n".to_owned()));
@@ -252,7 +248,6 @@ fn unfaithful_task(path: &Path) -> Task<String> {
 
     let counter = Arc::new(AtomicI64::new(1));
     Task::new("Unfaithful", path)
-        .with_debug_level(LevelFilter::Off)
         .with_solution_source(DOUBLE)
         .with_subtask(Subtask::new(100, "counted").with_test(3, move |_rng| format!("{}\n", counter.fetch_add(1, Ordering::SeqCst))))
 }
@@ -316,7 +311,6 @@ fn the_check_rebuilds_every_kept_test_the_requested_number_of_times() {
 
     // Uses its rng, but counts the calls.
     let task = Task::new("Counted", dir.path())
-        .with_debug_level(LevelFilter::Off)
         .with_solution_source(DOUBLE)
         .with_reproducibility_checks(7)
         .with_subtask(Subtask::new(100, "counted").with_test(4, move |rng| {

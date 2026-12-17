@@ -2,6 +2,7 @@ use crate::rng::Rng;
 use crate::{Error, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Mode {
     /// Write the tests and archive them.
     #[default]

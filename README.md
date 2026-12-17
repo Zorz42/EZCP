@@ -150,7 +150,8 @@ list each solution's slowest time and largest memory on every subtask.
 | `--json` | Print what the run found as one JSON object on stdout. |
 
 `with_seed`, `with_jobs`, `with_fail_fast`, `with_keep_going` and `with_outcome_cache` set the same in
-code.
+code. `RUST_LOG` sets how much is logged (`info` by default; `RUST_LOG=debug` for more, `off` for
+nothing).
 
 ## For programs
 

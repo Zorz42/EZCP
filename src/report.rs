@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 const EXCERPT_BYTES: usize = 1000;
 
 #[derive(Debug, Default)]
+#[non_exhaustive]
 pub struct Report {
     pub seed: Option<u64>,
     pub subtasks: Vec<SubtaskInfo>,
@@ -24,12 +25,14 @@ pub struct Report {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[non_exhaustive]
 pub struct SubtaskInfo {
     pub name: String,
     pub points: i32,
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[non_exhaustive]
 pub struct PartialReport {
     pub name: String,
     /// The subtasks it is declared to pass, sorted.
@@ -39,6 +42,7 @@ pub struct PartialReport {
 }
 
 #[derive(Debug, Clone, Default)]
+#[non_exhaustive]
 pub struct SubtaskResult {
     pub verdicts: BTreeMap<Verdict, usize>,
     /// Not run after an earlier failure.
@@ -61,14 +65,18 @@ impl SubtaskResult {
 /// A partial solution doing other than declared.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum Mismatch {
     /// It failed a test of a subtask it is declared to pass.
+    #[non_exhaustive]
     Fails { solution: usize, subtask: usize, verdict: Verdict, test: FailedTest },
     /// No test of a subtask it is declared to fail breaks it.
+    #[non_exhaustive]
     Passes { solution: usize, subtask: usize },
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[non_exhaustive]
 pub struct FailedTest {
     pub generator: usize,
     #[serde(serialize_with = "hex_seed")]
@@ -80,6 +88,7 @@ pub struct FailedTest {
 }
 
 #[derive(Debug, Clone, Serialize)]
+#[non_exhaustive]
 pub struct TestInfo {
     pub subtask: usize,
     pub generator: usize,

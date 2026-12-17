@@ -7,6 +7,7 @@ use std::ops::RangeBounds;
 
 /// Nodes are written from 1 unless [`Graph::zero_based`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum GraphFormat {
     /// `n m`, then one edge per line.
     #[default]

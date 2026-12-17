@@ -6,7 +6,6 @@ use crate::rng::Rng;
 use crate::stub::stable_hash;
 use crate::tests::{DOUBLE, test_files, wrong_when};
 use crate::{Mode, Subtask, Task, ToOutput, array_generator};
-use log::LevelFilter;
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -51,7 +50,6 @@ fn fingerprint(path: &Path) -> (usize, u64) {
 /// partial solutions that are broken often, rarely and never.
 fn scenario(path: &Path) -> Task<String> {
     Task::new("Golden", path)
-        .with_debug_level(LevelFilter::Off)
         .with_solution_source(DOUBLE)
         .with_subtask(
             Subtask::new(20, "small")

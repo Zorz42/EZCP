@@ -8,7 +8,7 @@ use console::style;
 use cpprunner::{Check, Limits, Runner};
 use indicatif::MultiProgress;
 use indicatif_log_bridge::LogWrapper;
-use log::{LevelFilter, error, info};
+use log::{error, info};
 use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -63,7 +63,6 @@ pub struct Task<T: ToOutput> {
     pub(crate) outcome_cache: bool,
     pub(crate) timing_retries: usize,
     pub(crate) jobs: Option<usize>,
-    pub(crate) debug_level: LevelFilter,
     pub(crate) logger: MultiProgress,
 }
 
@@ -94,7 +93,6 @@ impl<T: ToOutput> Task<T> {
             outcome_cache: true,
             timing_retries: 0,
             jobs: None,
-            debug_level: LevelFilter::Info,
             logger: MultiProgress::new(),
         }
     }
@@ -291,12 +289,6 @@ impl<T: ToOutput> Task<T> {
         self
     }
 
-    #[must_use]
-    pub const fn with_debug_level(mut self, level: LevelFilter) -> Self {
-        self.debug_level = level;
-        self
-    }
-
     /// How many solutions run at once.
     pub(crate) fn workers(&self) -> usize {
         self.jobs
@@ -351,9 +343,10 @@ impl<T: ToOutput> Task<T> {
 
     fn run_with(self, mode: Mode, seed: SeedChoice, report: &mut Report) -> Result<()> {
         LOGGER_INIT.call_once(|| {
-            let logger = env_logger::builder().filter(None, self.debug_level).format(logger_format).build();
+            let logger = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format(logger_format).build();
+            let level = logger.filter();
             LogWrapper::new(self.logger.clone(), logger).try_init().ok();
-            log::set_max_level(self.debug_level);
+            log::set_max_level(level);
         });
         let log_error = |err: &Error| error!("{}", style(err).red().bright());
 

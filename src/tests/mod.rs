@@ -19,7 +19,6 @@ mod to_output_tests;
 mod trim_whitespace_tests;
 
 use crate::{Task, ToOutput};
-use log::LevelFilter;
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -33,7 +32,7 @@ pub fn wrong_when(condition: &str) -> String {
 /// In a fresh directory, deleted with the guard.
 pub fn test_task<T: ToOutput>() -> (TempDir, Task<T>) {
     let dir = TempDir::new().unwrap();
-    let task = Task::new("Test task", dir.path()).with_debug_level(LevelFilter::Trace);
+    let task = Task::new("Test task", dir.path());
     (dir, task)
 }
 

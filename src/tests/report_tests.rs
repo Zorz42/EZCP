@@ -2,7 +2,6 @@ use crate::report::{Mismatch, Verdict};
 use crate::rng::Rng;
 use crate::tests::{DOUBLE, test_files, test_task, wrong_when};
 use crate::{Error, Mode, Subtask, Task};
-use log::LevelFilter;
 use serde_json::{Value, json};
 
 fn number(range: std::ops::RangeInclusive<i64>) -> impl Fn(&mut Rng) -> String + Send + Sync {
@@ -96,7 +95,7 @@ fn the_outcome_cache_spares_runs_it_has_seen() {
     build(task).run_mode(Mode::Files).unwrap();
     // The final run finds what generation ran.
     assert_eq!(runs(), 5);
-    build(Task::new("again", dir.path()).with_debug_level(LevelFilter::Trace)).run_mode(Mode::Files).unwrap();
+    build(Task::new("again", dir.path())).run_mode(Mode::Files).unwrap();
     assert_eq!(runs(), 5);
 }
 
