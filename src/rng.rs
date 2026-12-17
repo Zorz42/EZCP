@@ -126,11 +126,6 @@ impl Rng {
         items
     }
 
-    /// A random order of `1..=n`.
-    pub fn permutation(&mut self, n: usize) -> Vec<usize> {
-        self.shuffled(1..=n)
-    }
-
     /// `count` different values below `total`, every set equally likely (Floyd's algorithm).
     fn distinct_below(&mut self, count: usize, total: u128) -> Vec<u64> {
         let mut picked = Vec::with_capacity(count);
@@ -223,10 +218,22 @@ fn random_seed() -> u64 {
     hasher.finish()
 }
 
-pub trait SampleUniform: Sized {
+mod sealed {
+    pub trait Sealed {}
+}
+
+macro_rules! seal {
+    ($($ty:ty),*) => { $(impl sealed::Sealed for $ty {})* };
+}
+
+seal!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64, char);
+
+/// Types [`Rng::random_range`] draws: the primitive integers, floats and `char`. Sealed.
+pub trait SampleUniform: sealed::Sealed + Sized {
     fn sample<R: RangeBounds<Self>>(rng: &mut Rng, range: R) -> Self;
 }
 
+/// The primitive integers, for [`Rng::distinct`] and [`Rng::partition`]. Sealed.
 pub trait SampleInteger: SampleUniform + Copy {
     #[doc(hidden)]
     fn inclusive_bounds<R: RangeBounds<Self>>(range: &R) -> (Self, Self);

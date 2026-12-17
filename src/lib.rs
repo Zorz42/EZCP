@@ -30,7 +30,7 @@ mod whitespace;
 struct Guide;
 
 pub use error::{Error, Result};
-pub use generators::{Graph, GraphFormat, array_generator, array_generator_custom};
+pub use generators::{Graph, GraphFormat};
 pub use mode::Mode;
 pub use partial_solution::PartialSolution;
 pub use report::Report;

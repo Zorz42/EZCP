@@ -28,7 +28,7 @@ pub struct Report {
 #[non_exhaustive]
 pub struct SubtaskInfo {
     pub name: String,
-    pub points: i32,
+    pub points: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -100,7 +100,7 @@ pub struct TestInfo {
 
 /// At most [`EXCERPT_BYTES`] of `text`, and how long it was.
 #[must_use]
-pub fn excerpt(text: &str) -> String {
+pub(crate) fn excerpt(text: &str) -> String {
     if text.len() <= EXCERPT_BYTES {
         return text.to_owned();
     }

@@ -1,7 +1,6 @@
 #![allow(clippy::expect_used)]
 
 mod archiver_tests;
-mod array_tests;
 mod checker_tests;
 mod feature_tests;
 mod frankenstein_tests;

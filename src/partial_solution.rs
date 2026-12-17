@@ -110,8 +110,8 @@ impl<T: ToOutput> Task<T> {
         }
         drop(progress_bar);
 
-        let got_points: i32 = results.iter().zip(&self.subtasks).filter(|(result, _)| result.passed()).map(|(_, subtask)| subtask.points).sum();
-        let total_points: i32 = self.subtasks.iter().map(|subtask| subtask.points).sum();
+        let got_points: u32 = results.iter().zip(&self.subtasks).filter(|(result, _)| result.passed()).map(|(_, subtask)| subtask.points).sum();
+        let total_points: u32 = self.subtasks.iter().map(|subtask| subtask.points).sum();
         let mut results_text = String::new();
         for (subtask_idx, result) in results.iter().enumerate() {
             write!(results_text, "\n- Subtask {}: {result}", subtask_idx + 1).ok();

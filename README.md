@@ -99,7 +99,7 @@ cases go into one input. A hand-written `ToOutput` implements `write_output`.
 | `random_vec(n, 1..=x)` | `n` such values |
 | `random_interval(1..=n)` | two such values, the smaller first |
 | `distinct(k, 1..=n)` | `k` different values |
-| `permutation(n)`, `shuffled(items)`, `shuffle(&mut slice)` | random orders (`permutation` of `1..=n`) |
+| `shuffled(items)`, `shuffle(&mut slice)` | random orders (`shuffled(1..=n)` for a permutation) |
 | `partition(total, parts, min)` | sizes adding up to `total`, as for a limit on the sum of `n` |
 | `random_string(n, "abc")` | a string over an alphabet |
 | `choose(&slice)`, `weighted_index(&[3, 1])` | a random element, an index with odds |
@@ -111,9 +111,6 @@ and trees: `new_random_tree` (shallow), `new_random_uniform_tree`, `new_random_d
 `new_random_path`, `new_star`, `new_caterpillar`, `new_binary_tree`. It takes weights
 (`with_random_weights`), new labels (`with_shuffled_labels`) and other layouts (`with_format`,
 `zero_based`), and answers `is_tree`, `is_connected`, `is_bipartite`, `degree` and so on.
-
-`array_generator(1..=n, 1..=x)` and `array_generator_custom(1..=n, |rng| ...)` are ready-made
-generators of counted arrays.
 
 ## Subtasks and solutions
 

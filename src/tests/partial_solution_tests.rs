@@ -1,16 +1,23 @@
 use crate::tests::test_task;
-use crate::{Error, Mode, PartialSolution, Subtask, array_generator};
+use crate::{Counted, Error, Mode, PartialSolution, Rng, Subtask};
 
 const SUM: &str = "#include <iostream>
     int main() { int n; std::cin >> n; long long sum = 0; for (int i = 0; i < n; i++) { int a; std::cin >> a; sum += a; } std::cout << sum << '\\n'; }";
+
+fn array(values: std::ops::RangeInclusive<i32>) -> impl Fn(&mut Rng) -> Counted<i32> + Send + Sync {
+    move |rng| {
+        let n = rng.random_range(1..=100);
+        Counted(rng.random_vec(n, values.clone()))
+    }
+}
 
 /// Runs `partial` against [`SUM`] on a subtask of small values and one whose
 /// sums overflow `int`.
 fn run_against_sum(partial: &str, passes_subtasks: &[usize]) {
     let (_dir, task) = test_task();
     task.with_solution(SUM)
-        .with_subtask(Subtask::new(0, "").with_test(5, array_generator(1..=100, 1..=100)))
-        .with_subtask(Subtask::new(0, "").with_test(5, array_generator(1..=100, 1..=1_000_000_000)))
+        .with_subtask(Subtask::new(0, "").with_test(5, array(1..=100)))
+        .with_subtask(Subtask::new(0, "").with_test(5, array(1..=1_000_000_000)))
         .with_partial_solution(PartialSolution::new("partial", partial).passes(passes_subtasks))
         .run_report(Mode::Files)
         .into_result()

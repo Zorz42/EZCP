@@ -176,17 +176,17 @@ fn skew_leans_towards_an_end() {
 }
 
 #[test]
-fn shuffled_and_permutation_keep_every_value() {
+fn shuffled_keeps_every_value() {
     let mut rng = Rng::from_seed(4);
     let mut letters = rng.shuffled("hello".chars());
     letters.sort_unstable();
     assert_eq!(letters, ['e', 'h', 'l', 'l', 'o']);
 
-    let permutation = rng.permutation(50);
+    let permutation = rng.shuffled(1..=50);
     assert_ne!(permutation, (1..=50).collect::<Vec<_>>());
     assert_eq!(permutation.iter().copied().collect::<HashSet<_>>(), (1..=50).collect());
-    assert_eq!(rng.permutation(0), Vec::<usize>::new());
-    assert_eq!(rng.permutation(1), [1]);
+    assert_eq!(rng.shuffled(1..1), Vec::<usize>::new());
+    assert_eq!(rng.shuffled(1..=1), [1]);
 }
 
 #[test]
@@ -386,7 +386,7 @@ fn the_helpers_are_frozen() {
         rng.random_range_skewed(0..1000, 2),
         rng.random_range_skewed(0..1000, -2),
         rng.shuffled(0..6),
-        rng.permutation(6),
+        rng.shuffled(1..=6),
         rng.distinct(4, 1..=1_000_000_000_i64),
         rng.partition(100, 5, 1),
         rng.random_string(8, "abc"),

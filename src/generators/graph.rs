@@ -41,8 +41,12 @@ impl Hasher for EdgeHasher {
     }
 }
 
-/// A simple graph, undirected unless built directed; the structural checks ignore directions. Every
-/// constructor takes the `Rng`, as writing the graph shuffles its edges.
+/// A simple graph, undirected unless built directed; the structural checks ignore directions.
+///
+/// Every constructor takes the generator's `Rng`, even for a fixed shape such as `new_star`: it draws
+/// a seed there from which the output shuffles the order of the edges and of the ends of each
+/// undirected edge, so that solutions cannot rely on either. Writing the same graph twice gives the
+/// same text.
 pub struct Graph {
     /// In a directed graph, the nodes the edges lead to.
     adjacency: Vec<Vec<usize>>,

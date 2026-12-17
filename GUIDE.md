@@ -175,7 +175,7 @@ A hand-written impl writes into the buffer: `impl ToOutput for X { fn write_outp
 
 `random_range(a..=b)` (integers, floats, `char`), `random_range_skewed(range, k)` (max of `k + 1`
 draws; negative `k`: min of `1 - k`), `random_vec(n, range)`, `random_interval(range)` (`l <= r`),
-`distinct(k, range)`, `permutation(n)` (of `1..=n`), `shuffled(iter)`, `shuffle(&mut slice)`,
+`distinct(k, range)`, `shuffled(iter)` (`shuffled(1..=n)` for a permutation), `shuffle(&mut slice)`,
 `partition(total, parts, min_part)`, `random_string(n, alphabet)`, `choose(&slice)`,
 `weighted_index(&[w0, w1, ...])`, `random_bool(p)`, `random_f64()`, `next_u64()`.
 

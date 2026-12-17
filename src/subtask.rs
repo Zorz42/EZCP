@@ -27,7 +27,7 @@ impl Fault {
 
 pub struct Subtask<T: ToOutput> {
     pub(crate) name: String,
-    pub(crate) points: i32,
+    pub(crate) points: u32,
     generators: Vec<Generator<T>>,
     /// How many tests each generator contributes up front.
     pub(crate) initial_counts: Vec<usize>,
@@ -39,7 +39,7 @@ pub struct Subtask<T: ToOutput> {
 
 impl<T: ToOutput> Subtask<T> {
     #[must_use]
-    pub fn new(points: i32, name: &str) -> Self {
+    pub fn new(points: u32, name: &str) -> Self {
         Self {
             name: name.to_owned(),
             points,
@@ -83,8 +83,7 @@ impl<T: ToOutput> Subtask<T> {
         self
     }
 
-    #[must_use]
-    pub fn num_generators(&self) -> usize {
+    pub(crate) fn num_generators(&self) -> usize {
         self.generators.len()
     }
 

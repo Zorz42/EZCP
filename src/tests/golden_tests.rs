@@ -5,7 +5,7 @@ use crate::generators::Graph;
 use crate::rng::Rng;
 use crate::stub::stable_hash;
 use crate::tests::{DOUBLE, test_files, wrong_when};
-use crate::{Mode, PartialSolution, Subtask, Task, ToOutput, array_generator};
+use crate::{Mode, PartialSolution, Subtask, Task, ToOutput};
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -31,13 +31,6 @@ fn graph_constructors_are_frozen() {
     let got: Vec<_> = builders.iter().map(|&(name, build, _)| (name, [graph_hash(1, build), graph_hash(2, build)])).collect();
     let expected: Vec<_> = builders.iter().map(|&(name, _, expected)| (name, expected)).collect();
     assert_eq!(got, expected, "\n{got:#018x?}");
-}
-
-#[test]
-fn array_generators_are_frozen() {
-    let hash = |seed| stable_hash(&array_generator(1..=50, -1000..=1000)(&mut Rng::from_seed(seed)).to_output());
-    let got = [hash(1), hash(2)];
-    assert_eq!(got, [0x5135_7786_73ff_41de, 0x7c69_ee09_5043_7537], "[{:#018x}, {:#018x}]", got[0], got[1]);
 }
 
 fn fingerprint(path: &Path) -> (usize, u64) {
