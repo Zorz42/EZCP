@@ -4,7 +4,51 @@ use crate::report::SubtaskResult;
 use crate::verdict::Verdict;
 use crate::{Error, Result, Task, ToOutput};
 use cpprunner::{RunResult, Runner};
+use std::collections::{HashMap, HashSet};
 use std::fmt::{Display, Write as _};
+
+/// A solution meant to pass some subtasks and fail the rest, for
+/// [`Task::with_partial_solution`].
+#[derive(Debug, Clone)]
+pub struct PartialSolution {
+    pub(crate) name: String,
+    pub(crate) source: String,
+    pub(crate) passes_subtasks: HashSet<usize>,
+    pub(crate) min_failures: HashMap<usize, usize>,
+}
+
+impl PartialSolution {
+    /// Until [`passes`](Self::passes) says otherwise, it has to fail every subtask.
+    #[must_use]
+    pub fn new<N: Into<String>, S: Into<String>>(name: N, source: S) -> Self {
+        Self {
+            name: name.into(),
+            source: source.into(),
+            passes_subtasks: HashSet::new(),
+            min_failures: HashMap::new(),
+        }
+    }
+
+    /// Subtasks (counted from zero) it has to pass.
+    #[must_use]
+    pub fn passes(mut self, subtasks: &[usize]) -> Self {
+        self.passes_subtasks.extend(subtasks);
+        self
+    }
+
+    /// How many tests of `subtask` (counted from zero) it has to fail, overriding
+    /// [`Task::with_min_failures`] there. One is enough where failing is certain, as for a solution
+    /// too slow for the subtask, and saves the time limit on each test the hunt would run it on.
+    #[must_use]
+    pub fn with_min_failures(mut self, subtask: usize, n: usize) -> Self {
+        self.min_failures.insert(subtask, n);
+        self
+    }
+
+    pub(crate) fn should_fail(&self, subtask: usize) -> bool {
+        !self.passes_subtasks.contains(&subtask)
+    }
+}
 
 impl Display for SubtaskResult {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

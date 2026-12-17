@@ -1,4 +1,4 @@
-use ezcp::{Counted, Result, Rng, Subtask, Task, array_generator_custom};
+use ezcp::{Counted, PartialSolution, Result, Rng, Subtask, Task, array_generator_custom};
 use std::path::PathBuf;
 
 const SOLUTION: &str = r#"
@@ -69,6 +69,6 @@ fn main() -> Result<()> {
     task.with_subtask(subtask1)
         .with_subtask(subtask2)
         .with_subtask(subtask3)
-        .with_partial_solution("x/2", PARTIAL_SOLUTION, &[0])
+        .with_partial_solution(PartialSolution::new("x/2", PARTIAL_SOLUTION).passes(&[0]))
         .run()
 }

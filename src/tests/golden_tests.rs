@@ -5,7 +5,7 @@ use crate::generators::Graph;
 use crate::rng::Rng;
 use crate::stub::stable_hash;
 use crate::tests::{DOUBLE, test_files, wrong_when};
-use crate::{Mode, Subtask, Task, ToOutput, array_generator};
+use crate::{Mode, PartialSolution, Subtask, Task, ToOutput, array_generator};
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -69,10 +69,10 @@ fn scenario(path: &Path) -> Task<String> {
                 .with_test(6, |rng| format!("{}\n", rng.random_range(1..=1_000_000)))
                 .with_test(2, |rng| format!("{}\n", rng.random_range(999_000..=1_000_000))),
         )
-        .with_partial_solution("small only", &wrong_when("n > 6"), &[0])
-        .with_partial_solution("not large", &wrong_when("n > 1000"), &[0, 1])
-        .with_partial_solution("multiples of 7", &wrong_when("n % 7 == 0 && n > 6"), &[0])
-        .with_partial_solution("rarely wrong", &wrong_when("n > 1000 && n % 40 == 3"), &[0, 1])
+        .with_partial_solution(PartialSolution::new("small only", wrong_when("n > 6")).passes(&[0]))
+        .with_partial_solution(PartialSolution::new("not large", wrong_when("n > 1000")).passes(&[0, 1]))
+        .with_partial_solution(PartialSolution::new("multiples of 7", wrong_when("n % 7 == 0 && n > 6")).passes(&[0]))
+        .with_partial_solution(PartialSolution::new("rarely wrong", wrong_when("n > 1000 && n % 40 == 3")).passes(&[0, 1]))
         .with_min_failures(3)
         .with_max_tries(400)
 }

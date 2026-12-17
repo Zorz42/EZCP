@@ -127,8 +127,8 @@ Subtask::new(30, "n <= 1000")
     .with_stress_tests(100)               // runs each generator 100 times first
 ```
 
-`Task::with_partial_solution(name, source, &[0, 2])` adds a solution that has to pass exactly the
-subtasks listed, counted from zero, and fail the others. `with_checker(source)` replaces the
+`Task::with_partial_solution(PartialSolution::new(name, source).passes(&[0, 2]))` adds a solution
+that has to pass exactly the subtasks listed, counted from zero, and fail the others. `with_checker(source)` replaces the
 comparison of whitespace-separated tokens with a C++ checker, run as `checker input output
 official_output` on three files, that exits with 0 to accept and 1 or 2 to reject, as testlib
 checkers do. `with_time_limit` is in
@@ -160,8 +160,8 @@ and memory on every subtask, the mismatches between what partial solutions are d
 what they do (with the failing test cut to 1 kB), the tests with their generators and seeds, and the
 error, if any, with its kind. `to_json` gives what `--json` prints; in it everything counts from zero.
 
-- `with_partial_min_failures(subtask, n)` after a partial solution sets how many tests of that subtask
-  it has to fail. One is enough where failing is certain, and spares the hunt's time limits.
+- `PartialSolution::with_min_failures(subtask, n)` sets how many tests of that subtask the solution
+  has to fail. One is enough where failing is certain, and spares the hunt's time limits.
 - `with_timing_retries(n)` runs a solution again where it timed out or took over half the limit, and
   keeps the best.
 - A generator that panics ends the run with `GeneratorPanicked`, a validator with `ValidatorRejected`,

@@ -1,5 +1,5 @@
 use crate::tests::test_task;
-use crate::{Error, Mode, Subtask, array_generator};
+use crate::{Error, Mode, PartialSolution, Subtask, array_generator};
 
 const SUM: &str = "#include <iostream>
     int main() { int n; std::cin >> n; long long sum = 0; for (int i = 0; i < n; i++) { int a; std::cin >> a; sum += a; } std::cout << sum << '\\n'; }";
@@ -11,7 +11,7 @@ fn run_against_sum(partial: &str, passes_subtasks: &[usize]) {
     task.with_solution_source(SUM)
         .with_subtask(Subtask::new(0, "").with_test(5, array_generator(1..=100, 1..=100)))
         .with_subtask(Subtask::new(0, "").with_test(5, array_generator(1..=100, 1..=1_000_000_000)))
-        .with_partial_solution("partial", partial, passes_subtasks)
+        .with_partial_solution(PartialSolution::new("partial", partial).passes(passes_subtasks))
         .run_mode(Mode::Files)
         .unwrap();
 }
@@ -58,7 +58,7 @@ fn test_partial_solution_that_is_never_broken_is_reported() {
         .with_solution_source(echo)
         .with_subtask(Subtask::new(0, "first").with_test(2, |_rng| "1\n".to_owned()))
         .with_subtask(Subtask::new(0, "second").with_test(2, |_rng| "2\n".to_owned()))
-        .with_partial_solution("indistinguishable", echo, &[0])
+        .with_partial_solution(PartialSolution::new("indistinguishable", echo).passes(&[0]))
         .with_min_failures(1)
         .with_max_tries(3);
 
@@ -72,7 +72,7 @@ fn test_partial_solution_with_unknown_subtask_index_is_rejected() {
     let task = task
         .with_solution_source(solution)
         .with_subtask(Subtask::new(0, "only subtask").with_test(1, |_rng| "1\n".to_owned()))
-        .with_partial_solution("partial", solution, &[1]);
+        .with_partial_solution(PartialSolution::new("partial", solution).passes(&[1]));
 
     assert!(matches!(
         task.run_mode(Mode::Files),

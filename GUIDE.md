@@ -25,7 +25,7 @@ that a subtask is meant to catch: too slow, overflow, a wrong greedy, a missed e
 ## A complete task
 
 ```rust,no_run
-use ezcp::{Lines, Result, Rng, Subtask, Task, ToOutput};
+use ezcp::{Lines, PartialSolution, Result, Rng, Subtask, Task, ToOutput};
 use std::ops::RangeInclusive;
 use std::path::Path;
 
@@ -118,8 +118,8 @@ fn main() -> Result<()> {
                 .with_test(2, |rng| input(rng, 200_000..=200_000, 1..=1_000_000_000))
                 .with_validator(|input: &Input| check(input, 200_000, 1_000_000_000)),
         )
-        .with_partial_solution("brute force", BRUTE_FORCE, &[0, 1])
-        .with_partial_solution("int sums", INT_SUMS, &[0])
+        .with_partial_solution(PartialSolution::new("brute force", BRUTE_FORCE).passes(&[0, 1]))
+        .with_partial_solution(PartialSolution::new("int sums", INT_SUMS).passes(&[0]))
         .run()
 }
 ```
@@ -137,7 +137,7 @@ non-zero exit code, on any failure.
 - Generators and validators are `Fn + Send + Sync + 'static`: `move` constants in, keep no mutable
   state.
 - Every subtask of a task has the same input type `T`: a derived struct, a `Graph`, a `String`, etc.
-- `with_partial_solution` indices count subtasks from **zero**; numbers in messages and file names
+- `PartialSolution::passes` and `with_min_failures` count subtasks from **zero**; numbers in messages and file names
   count from one.
 - `with_fixed_test` needs `T: Clone`. `Graph` is not `Clone`; write a fixed graph as `with_test(1, ...)`.
 - Validators assert the subtask's constraints. A panic in a generator or validator ends the run with
@@ -224,8 +224,8 @@ match rng.weighted_index(&[3, 2, 2, 1, 1]) {
   pass before generating, which catches a generator that breaks the constraints or the solutions.
 - `with_min_failures(n)` and `with_max_tries(n)`, on the task or a subtask, tune how hard the hunt
   tries (5 and 100).
-- `with_partial_min_failures(subtask, n)`, right after a partial solution, sets its own target there;
-  1 suits a subtask it is far too slow for.
+- `PartialSolution::with_min_failures(subtask, n)` sets a partial solution's own target there; 1 suits
+  a subtask it is far too slow for.
 - Slow partial solutions spend the whole time limit on each test they are meant to fail; `--fail-fast`
   stops them at the first failure of such a subtask in the final run.
 - Several correct answers: `with_checker(source)`, a C++ checker run as `checker input output

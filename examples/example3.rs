@@ -4,7 +4,7 @@
 //! The slow partial solution spends the whole time limit on every large test.
 //! Run with `--fail-fast` to have it stopped at the first one of each subtask.
 
-use ezcp::{Graph, Result, Rng, Subtask, Task};
+use ezcp::{Graph, PartialSolution, Result, Rng, Subtask, Task};
 use std::path::PathBuf;
 
 /// Reads a tree and can find the node farthest from another one.
@@ -105,11 +105,13 @@ fn main() -> Result<()> {
         .with_subtask(large)
         // Right, but quadratic.
         .with_partial_solution(
-            "from every node",
-            &program("int best = 0;\n    for (int from = 1; from <= n; from++) best = max(best, farthest(from).second);\n    printf(\"%d\\n\", best);"),
-            &[1],
+            PartialSolution::new(
+                "from every node",
+                program("int best = 0;\n    for (int from = 1; from <= n; from++) best = max(best, farthest(from).second);\n    printf(\"%d\\n\", best);"),
+            )
+            .passes(&[1]),
         )
         // Only right if node 1 happens to be an end of a longest path.
-        .with_partial_solution("from node 1", &program("printf(\"%d\\n\", farthest(1).second);"), &[])
+        .with_partial_solution(PartialSolution::new("from node 1", program("printf(\"%d\\n\", farthest(1).second);")))
         .run()
 }

@@ -1,5 +1,6 @@
 use crate::logger_format::logger_format;
 use crate::mode::{CliOptions, Mode, SeedChoice, USAGE};
+use crate::partial_solution::PartialSolution;
 use crate::report::Report;
 use crate::subtask::Subtask;
 use crate::to_output::ToOutput;
@@ -9,7 +10,6 @@ use cpprunner::{Check, Limits, Runner};
 use indicatif::MultiProgress;
 use indicatif_log_bridge::LogWrapper;
 use log::{error, info};
-use std::collections::{HashMap, HashSet};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -23,21 +23,6 @@ static LOGGER_INIT: Once = Once::new();
 
 /// `(test, subtask, test_in_subtask)`, all from zero.
 type FileNamer = Box<dyn Fn(usize, usize, usize) -> String>;
-
-/// A partial solution.
-pub struct Solution {
-    pub name: String,
-    pub source: String,
-    pub passes_subtasks: HashSet<usize>,
-    /// Overrides how many tests of a subtask it has to fail.
-    pub min_failures: HashMap<usize, usize>,
-}
-
-impl Solution {
-    pub fn should_fail(&self, subtask: usize) -> bool {
-        !self.passes_subtasks.contains(&subtask)
-    }
-}
 
 pub struct Task<T: ToOutput> {
     pub(crate) name: String,
@@ -53,7 +38,7 @@ pub struct Task<T: ToOutput> {
     pub(crate) output_file_name: FileNamer,
     pub(crate) subtasks: Vec<Subtask<T>>,
     pub(crate) solution_source: String,
-    pub(crate) solutions: Vec<Solution>,
+    pub(crate) solutions: Vec<PartialSolution>,
     pub(crate) min_failures_per_solution: usize,
     pub(crate) max_tries: usize,
     pub(crate) checker: Check,
@@ -128,29 +113,10 @@ impl<T: ToOutput> Task<T> {
         self
     }
 
-    /// The solution has to pass exactly `passes_subtasks` (counted from zero) and fail the others.
+    /// A solution that has to pass exactly the subtasks it declares and fail the others.
     #[must_use]
-    pub fn with_partial_solution(mut self, name: &str, source: &str, passes_subtasks: &[usize]) -> Self {
-        self.solutions.push(Solution {
-            name: name.to_owned(),
-            source: source.to_owned(),
-            passes_subtasks: passes_subtasks.iter().copied().collect(),
-            min_failures: HashMap::new(),
-        });
-        self
-    }
-
-    /// How many tests of `subtask` (counted from zero) the partial solution added last has to fail,
-    /// overriding [`with_min_failures`](Self::with_min_failures) there. One is enough where failing
-    /// is certain, as for a solution too slow for the subtask, and saves the time limit on each test
-    /// the hunt would run it on.
-    #[must_use]
-    pub fn with_partial_min_failures(mut self, subtask: usize, n: usize) -> Self {
-        let solution = self.solutions.last_mut();
-        assert!(solution.is_some(), "with_partial_min_failures needs a partial solution added before it");
-        if let Some(solution) = solution {
-            solution.min_failures.insert(subtask, n);
-        }
+    pub fn with_partial_solution(mut self, solution: PartialSolution) -> Self {
+        self.solutions.push(solution);
         self
     }
 

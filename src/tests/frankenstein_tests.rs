@@ -1,7 +1,7 @@
 //! Subtasks whose tests have to break several partial solutions with different weak spots.
 
 use crate::tests::test_task;
-use crate::{Error, Mode, Subtask};
+use crate::{Error, Mode, PartialSolution, Subtask};
 
 const ECHO: &str = "#include <iostream>\nint main() { int n; std::cin >> n; std::cout << n << std::endl; }";
 
@@ -16,8 +16,8 @@ fn generated_inputs(wrong_when: [&str; 2], min_failures: usize) -> Vec<i32> {
     let (dir, task) = test_task();
     task.with_solution_source(ECHO)
         .with_subtask(Subtask::new(0, "").with_test(0, |rng| rng.random_range(0..50).to_string()))
-        .with_partial_solution("first", &partial(wrong_when[0]), &[])
-        .with_partial_solution("second", &partial(wrong_when[1]), &[])
+        .with_partial_solution(PartialSolution::new("first", partial(wrong_when[0])))
+        .with_partial_solution(PartialSolution::new("second", partial(wrong_when[1])))
         .with_min_failures(min_failures)
         .run_mode(Mode::Files)
         .unwrap();
@@ -56,7 +56,7 @@ fn a_partial_solution_that_never_fails_is_reported_at_its_subtask() {
         .with_solution_source(ECHO)
         .with_subtask(Subtask::new(0, "first").with_test(3, |rng| rng.random_range(0..50).to_string()))
         .with_subtask(Subtask::new(0, "second").with_test(3, |rng| rng.random_range(0..50).to_string()))
-        .with_partial_solution("secretly correct", &partial("false"), &[])
+        .with_partial_solution(PartialSolution::new("secretly correct", partial("false")))
         .with_min_failures(1)
         .with_max_tries(3)
         .run_mode(Mode::Files)

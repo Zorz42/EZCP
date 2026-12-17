@@ -1,7 +1,7 @@
 use crate::report::{Mismatch, Verdict};
 use crate::rng::Rng;
 use crate::tests::{DOUBLE, test_files, test_task, wrong_when};
-use crate::{Error, Mode, Subtask, Task};
+use crate::{Error, Mode, PartialSolution, Subtask, Task};
 use serde_json::{Value, json};
 
 fn number(range: std::ops::RangeInclusive<i64>) -> impl Fn(&mut Rng) -> String + Send + Sync {
@@ -19,9 +19,9 @@ fn keep_going_records_every_mismatch_and_writes_no_tests() {
     let (dir, task) = test_task();
     let report = two_subtasks(task)
         // Declared to pass the large subtask, which it fails.
-        .with_partial_solution("small only", &wrong_when("n > 100"), &[0, 1])
+        .with_partial_solution(PartialSolution::new("small only", wrong_when("n > 100")).passes(&[0, 1]))
         // Declared to fail the small subtask, which it passes.
-        .with_partial_solution("correct", DOUBLE, &[1])
+        .with_partial_solution(PartialSolution::new("correct", DOUBLE).passes(&[1]))
         .with_max_tries(10)
         .with_keep_going(true)
         .run_report(Mode::Files);
@@ -49,7 +49,9 @@ fn keep_going_records_every_mismatch_and_writes_no_tests() {
 #[test]
 fn the_json_report_has_results_mismatches_and_tests() {
     let (_dir, task) = test_task();
-    let report = two_subtasks(task).with_partial_solution("small only", &wrong_when("n > 100"), &[0]).run_report(Mode::Files);
+    let report = two_subtasks(task)
+        .with_partial_solution(PartialSolution::new("small only", wrong_when("n > 100")).passes(&[0]))
+        .run_report(Mode::Files);
     assert!(report.error.is_none(), "got {:?}", report.error);
 
     let json: Value = serde_json::from_str(&report.to_json()).unwrap();
@@ -85,7 +87,7 @@ fn the_outcome_cache_spares_runs_it_has_seen() {
     let build = |task: Task<String>| {
         task.with_solution_source(DOUBLE)
             .with_subtask(Subtask::new(100, "all").with_test(5, number(1..=1_000_000_000)))
-            .with_partial_solution("counting", &counting, &[0])
+            .with_partial_solution(PartialSolution::new("counting", &counting).passes(&[0]))
             .with_outcome_cache(true)
             // Appends from runs at once can overwrite each other on Windows.
             .with_jobs(1)
@@ -103,15 +105,16 @@ fn the_outcome_cache_spares_runs_it_has_seen() {
 fn a_partial_min_failures_override_ends_the_hunt_sooner() {
     for (min_failures, files) in [(None, 10), (Some(1), 2)] {
         let (dir, task) = test_task();
-        let task = task
-            .with_solution_source(DOUBLE)
-            .with_subtask(Subtask::new(100, "all").with_test(0, number(1..=1_000_000)))
-            .with_partial_solution("always wrong", &wrong_when("true"), &[]);
-        let task = match min_failures {
-            Some(n) => task.with_partial_min_failures(0, n),
-            None => task,
+        let partial = PartialSolution::new("always wrong", wrong_when("true"));
+        let partial = match min_failures {
+            Some(n) => partial.with_min_failures(0, n),
+            None => partial,
         };
-        task.run_mode(Mode::Files).unwrap();
+        task.with_solution_source(DOUBLE)
+            .with_subtask(Subtask::new(100, "all").with_test(0, number(1..=1_000_000)))
+            .with_partial_solution(partial)
+            .run_mode(Mode::Files)
+            .unwrap();
         assert_eq!(test_files(dir.path()).len(), files, "with {min_failures:?}");
     }
 }
@@ -138,7 +141,7 @@ fn runs_near_the_time_limit_are_measured_again() {
     task.with_solution_source(DOUBLE)
         .with_time_limit(500)
         .with_subtask(Subtask::new(100, "all").with_test(2, number(1..=1_000_000_000)))
-        .with_partial_solution("slow", &slow, &[0])
+        .with_partial_solution(PartialSolution::new("slow", &slow).passes(&[0]))
         .with_timing_retries(2)
         // Appends from runs at once can overwrite each other on Windows.
         .with_jobs(1)

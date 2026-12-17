@@ -1,5 +1,5 @@
 use crate::tests::{DOUBLE, test_files};
-use crate::{Error, Mode, Subtask, Task};
+use crate::{Error, Mode, PartialSolution, Subtask, Task};
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -149,7 +149,7 @@ fn the_seed_decides_the_tests() {
 #[test]
 fn seed_mode_still_verifies_partial_solutions() {
     let dir = TempDir::new().unwrap();
-    let task = build_task(dir.path()).with_partial_solution("always 2", PARTIAL, &[0, 1]);
+    let task = build_task(dir.path()).with_partial_solution(PartialSolution::new("always 2", PARTIAL).passes(&[0, 1]));
 
     let err = task.run_mode(Mode::Seeds).unwrap_err();
     assert!(
@@ -164,7 +164,7 @@ fn seed_mode_still_verifies_partial_solutions() {
 fn a_partial_solution_the_initial_tests_already_break_costs_no_extra_tests() {
     let dir = TempDir::new().unwrap();
     build_task(dir.path())
-        .with_partial_solution("always 2", PARTIAL, &[0])
+        .with_partial_solution(PartialSolution::new("always 2", PARTIAL).passes(&[0]))
         .with_min_failures(2)
         .run_mode(Mode::Seeds)
         .unwrap();

@@ -2,7 +2,7 @@ use crate::report::Verdict;
 use crate::rng::Rng;
 use crate::task::DEFAULT_SEED;
 use crate::tests::{DOUBLE, test_files, test_task, wrong_when};
-use crate::{Error, Mode, Subtask, Task};
+use crate::{Error, Mode, PartialSolution, Subtask, Task};
 use std::path::Path;
 
 fn number(range: std::ops::RangeInclusive<i64>) -> impl Fn(&mut Rng) -> String + Send + Sync {
@@ -22,7 +22,7 @@ fn two_subtasks(task: Task<String>) -> Task<String> {
     task.with_solution_source(DOUBLE)
         .with_subtask(Subtask::new(40, "small").with_test(6, number(1..=100)))
         .with_subtask(Subtask::new(60, "large").with_test(12, number(101..=1_000_000)))
-        .with_partial_solution("small only", &wrong_when("n > 100 && n % 10 != 0"), &[0])
+        .with_partial_solution(PartialSolution::new("small only", wrong_when("n > 100 && n % 10 != 0")).passes(&[0]))
 }
 
 #[test]
@@ -85,7 +85,7 @@ fn fail_fast_still_catches_a_partial_solution_that_passes_too_much() {
     let (_dir, task) = test_task();
     // The hunt is off, so only the final run can notice.
     let result = two_subtasks(task)
-        .with_partial_solution("secretly right", DOUBLE, &[0])
+        .with_partial_solution(PartialSolution::new("secretly right", DOUBLE).passes(&[0]))
         .with_min_failures(0)
         .with_fail_fast(true)
         .run_mode(Mode::Files);
@@ -107,7 +107,7 @@ fn a_partial_solution_over_the_memory_limit_fails() {
     let (dir, task) = test_task();
     megabytes(task, 8, 150)
         .with_solution_source(FRUGAL)
-        .with_partial_solution("hungry", ALLOCATE, &[0])
+        .with_partial_solution(PartialSolution::new("hungry", ALLOCATE).passes(&[0]))
         .with_min_failures(1)
         .run_mode(Mode::Files)
         .unwrap();
@@ -138,7 +138,7 @@ fn a_partial_solution_meant_to_pass_but_over_the_memory_limit_is_named() {
     let (_dir, task) = test_task();
     let result = megabytes(task, 8, 150)
         .with_solution_source(FRUGAL)
-        .with_partial_solution("hungry", ALLOCATE, &[0, 1])
+        .with_partial_solution(PartialSolution::new("hungry", ALLOCATE).passes(&[0, 1]))
         .run_mode(Mode::Files);
     let Err(Error::PartialSolutionFails { verdict, subtask, .. }) = &result else {
         unreachable!("got {result:?}")
@@ -166,8 +166,8 @@ fn a_checker_may_accept_more_than_the_official_output() {
     task.with_solution_source(DOUBLE)
         .with_subtask(Subtask::new(40, "small").with_test(6, number(1..=100)))
         .with_subtask(Subtask::new(60, "large").with_test(12, number(101..=1_000_000)))
-        .with_partial_solution("off by one", &wrong_when("true"), &[0, 1])
-        .with_partial_solution("off by one or two", &wrong_when("true").replace("+ 1", "+ 1 + (n > 100)"), &[0])
+        .with_partial_solution(PartialSolution::new("off by one", wrong_when("true")).passes(&[0, 1]))
+        .with_partial_solution(PartialSolution::new("off by one or two", wrong_when("true").replace("+ 1", "+ 1 + (n > 100)")).passes(&[0]))
         .with_checker(&tolerant)
         .run_mode(Mode::Files)
         .unwrap();
@@ -270,7 +270,7 @@ fn a_candidate_drawn_ahead_of_need_cannot_fail_the_run() {
                 assert_eq!(n, first, "a candidate after the first was built with {jobs} jobs and mattered");
                 format!("{n}\n")
             }))
-            .with_partial_solution("always wrong", &wrong_when("true"), &[])
+            .with_partial_solution(PartialSolution::new("always wrong", wrong_when("true")))
             .with_min_failures(1)
             .with_jobs(jobs)
             .run_mode(Mode::Files)
