@@ -62,14 +62,7 @@ fn a_partial_solution_that_never_fails_is_reported_at_its_subtask() {
         .run_mode(Mode::Files)
         .unwrap_err();
     assert!(
-        matches!(
-            err,
-            Error::PartialSolutionPassesExtraSubtask {
-                subtask_number: 1,
-                partial_number: 1,
-                ..
-            }
-        ),
+        matches!(err, Error::PartialSolutionPasses { subtask: 0, solution: 0, .. }),
         "expected the first subtask to report it, got {err}"
     );
 }

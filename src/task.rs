@@ -304,7 +304,7 @@ impl<T: ToOutput> Task<T> {
     }
 
     pub(crate) fn runner(&self) -> Result<Runner> {
-        let runner = Runner::new(&self.build_folder_path)?;
+        let runner = Runner::new(&self.build_folder_path).map_err(Error::from_runner)?;
         runner.set_workers(self.workers());
         runner.set_result_cache(self.outcome_cache);
         runner.set_timing_retries(self.timing_retries);

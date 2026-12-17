@@ -42,7 +42,7 @@ fn test_archive_empty_file_list() {
 fn test_archive_in_a_missing_directory_returns_error() {
     let dir = TempDir::new().unwrap();
     let result = archive_files(&[("a.in", "1\n")], &dir.path().join("missing").join("err.zip"), 1, &MultiProgress::new());
-    assert!(matches!(result, Err(Error::IOError { .. })));
+    assert!(matches!(result, Err(Error::Io { .. })));
 }
 
 /// Files of very different sizes, including empty ones, so the pieces the

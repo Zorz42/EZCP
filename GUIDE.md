@@ -236,17 +236,16 @@ match rng.weighted_index(&[3, 2, 2, 1, 1]) {
 
 | Error | Meaning and fix |
 | --- | --- |
-| `CompilerError` | A C++ source did not compile; the message has the compiler's output. |
-| `SolutionTimedOut`, `SolutionOutOfMemory`, `SolutionCrash` | The official solution failed on a test (`failing_test.in`). Either it is wrong or slow, or the generator breaks the constraints: add or tighten the validator. |
-| `SolutionFailed` | The checker rejected the official solution's own output. |
+| `CompileFailed` | A C++ source did not compile; the message has the compiler's output. |
+| `OfficialSolutionFailed` | The official solution failed on a test (`failing_test.in`); `verdict` says how. Either it is wrong or slow, or the generator breaks the constraints: add or tighten the validator. `WrongAnswer` means the checker rejected its own output. |
 | `CheckerFailed` | The checker crashed, ran out of time or exited with a code other than 0, 1 or 2. |
-| `PartialSolutionFailsSubtask` | A partial solution failed a subtask it is declared to pass (verdict and generator in the message, test in the `failing_test*` files). Fix the solution, its subtask list, or the generator. |
-| `PartialSolutionPassesExtraSubtask` | No test of a subtask breaks a partial solution meant to fail it. Add a generator aimed at its weakness (count 0 if it should only hunt), raise `with_max_tries`, or fix the subtask list. |
+| `PartialSolutionFails` | A partial solution failed a subtask it is declared to pass (verdict and generator in the message, test in the `failing_test*` files). Fix the solution, its subtask list, or the generator. |
+| `PartialSolutionPasses` | No test of a subtask breaks a partial solution meant to fail it. Add a generator aimed at its weakness (count 0 if it should only hunt), raise `with_max_tries`, or fix the subtask list. |
 | `InvalidSubtaskIndex` | A subtask index counted from one. |
 | `GeneratorNotReproducible` | A generator uses randomness other than its `rng`. |
 | `GeneratorPanicked`, `ValidatorRejected` | A generator panicked, or a validator rejected its test: the subtask, generator, seed and message say which. |
 | `DeclarationsMismatch` | With `--keep-going`: partial solutions do other than declared; the report (`--json`) lists each. |
-| `TestAlreadyExists` | Custom file names collide. |
+| `DuplicateFileName` | Custom file names collide. |
 
 Warnings that do not fail the run but weaken the tests: "only has X of the Y tests that partial
 solution ... is supposed to fail" (the hunt ran out of tries) and "produced only k of n tests" (a

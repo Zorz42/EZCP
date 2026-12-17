@@ -62,14 +62,7 @@ fn test_partial_solution_that_is_never_broken_is_reported() {
         .with_min_failures(1)
         .with_max_tries(3);
 
-    assert!(matches!(
-        task.run_mode(Mode::Files),
-        Err(Error::PartialSolutionPassesExtraSubtask {
-            subtask_number: 2,
-            partial_number: 1,
-            ..
-        })
-    ));
+    assert!(matches!(task.run_mode(Mode::Files), Err(Error::PartialSolutionPasses { subtask: 1, solution: 0, .. })));
 }
 
 #[test]
@@ -84,9 +77,9 @@ fn test_partial_solution_with_unknown_subtask_index_is_rejected() {
     assert!(matches!(
         task.run_mode(Mode::Files),
         Err(Error::InvalidSubtaskIndex {
-            subtask_number: 1,
+            subtask: 1,
             num_subtasks: 1,
-            partial_number: 1,
+            solution: 0,
             ..
         })
     ));

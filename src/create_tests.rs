@@ -224,9 +224,9 @@ impl<T: ToOutput> Task<T> {
                 Ok(None) => {}
                 Ok(Some((attempt, rebuilt))) => {
                     return Err(Error::GeneratorNotReproducible {
-                        subtask_number: subtask_idx + 1,
-                        gen_id: test.generator + 1,
-                        seed: format!("{:#018x}", test.seed),
+                        subtask: subtask_idx,
+                        generator: test.generator,
+                        seed: test.seed,
                         attempt,
                         attempts: times,
                         details: describe_difference(&test.input, &rebuilt),
@@ -248,7 +248,7 @@ impl<T: ToOutput> Task<T> {
                     (self.output_file_name)(names.len(), subtask_idx, test_in_subtask),
                 );
                 if let Some(name) = [&files.0, &files.1].into_iter().find(|&name| !used_names.insert(name.clone())) {
-                    return Err(Error::TestAlreadyExists { path: name.clone() });
+                    return Err(Error::DuplicateFileName { name: name.clone() });
                 }
                 names.push(files);
             }
@@ -282,11 +282,11 @@ impl<T: ToOutput> Task<T> {
     fn check_declared_subtasks_exist(&self) -> Result<()> {
         for (partial_idx, solution) in self.solutions.iter().enumerate() {
             // The smallest, so the error does not depend on hash order.
-            if let Some(&subtask_number) = solution.passes_subtasks.iter().filter(|&&idx| idx >= self.subtasks.len()).min() {
+            if let Some(&subtask) = solution.passes_subtasks.iter().filter(|&&idx| idx >= self.subtasks.len()).min() {
                 return Err(Error::InvalidSubtaskIndex {
-                    partial_number: partial_idx + 1,
-                    partial_name: solution.name.clone(),
-                    subtask_number,
+                    solution: partial_idx,
+                    solution_name: solution.name.clone(),
+                    subtask,
                     num_subtasks: self.subtasks.len(),
                 });
             }

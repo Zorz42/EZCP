@@ -1,3 +1,4 @@
+use crate::report::Verdict;
 use crate::rng::Rng;
 use crate::task::DEFAULT_SEED;
 use crate::tests::{DOUBLE, test_files, test_task, wrong_when};
@@ -88,17 +89,7 @@ fn fail_fast_still_catches_a_partial_solution_that_passes_too_much() {
         .with_min_failures(0)
         .with_fail_fast(true)
         .run_mode(Mode::Files);
-    assert!(
-        matches!(
-            result,
-            Err(Error::PartialSolutionPassesExtraSubtask {
-                subtask_number: 2,
-                partial_number: 2,
-                ..
-            })
-        ),
-        "got {result:?}"
-    );
+    assert!(matches!(result, Err(Error::PartialSolutionPasses { subtask: 1, solution: 1, .. })), "got {result:?}");
 }
 
 const ALLOCATE: &str = "#include <iostream>\n#include <vector>
@@ -130,7 +121,16 @@ fn a_partial_solution_over_the_memory_limit_fails() {
 fn an_official_solution_over_the_memory_limit_is_an_error() {
     let (_dir, task) = test_task();
     let result = megabytes(task, 8, 150).with_solution_source(ALLOCATE).run_mode(Mode::Files);
-    assert!(matches!(result, Err(Error::SolutionOutOfMemory { .. })), "got {result:?}");
+    assert!(
+        matches!(
+            result,
+            Err(Error::OfficialSolutionFailed {
+                verdict: Verdict::MemoryLimitExceeded,
+                ..
+            })
+        ),
+        "got {result:?}"
+    );
 }
 
 #[test]
@@ -140,10 +140,10 @@ fn a_partial_solution_meant_to_pass_but_over_the_memory_limit_is_named() {
         .with_solution_source(FRUGAL)
         .with_partial_solution("hungry", ALLOCATE, &[0, 1])
         .run_mode(Mode::Files);
-    let Err(Error::PartialSolutionFailsSubtask { verdict, subtask_number, .. }) = &result else {
+    let Err(Error::PartialSolutionFails { verdict, subtask, .. }) = &result else {
         unreachable!("got {result:?}")
     };
-    assert_eq!((verdict.as_str(), *subtask_number), ("MLE", 2));
+    assert_eq!((*verdict, *subtask), (Verdict::MemoryLimitExceeded, 1));
 }
 
 #[test]
@@ -220,10 +220,7 @@ fn a_rejecting_validator_ends_the_run_with_its_own_message() {
         }))
         .run_mode(Mode::Files);
     let Err(Error::ValidatorRejected {
-        subtask_number: 1,
-        gen_id: 1,
-        message,
-        ..
+        subtask: 0, generator: 0, message, ..
     }) = &result
     else {
         unreachable!("got {result:?}");
@@ -241,10 +238,7 @@ fn a_panicking_generator_ends_the_run_naming_it() {
         .with_subtask(Subtask::new(50, "broken").with_test(1, number(1..=1000)).with_test(1, |_rng| -> String { panic!("out of ideas") }))
         .run_mode(Mode::Files);
     let Err(Error::GeneratorPanicked {
-        subtask_number: 2,
-        gen_id: 2,
-        message,
-        ..
+        subtask: 1, generator: 1, message, ..
     }) = &result
     else {
         unreachable!("got {result:?}");

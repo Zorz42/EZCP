@@ -8,19 +8,19 @@ use std::path::Path;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
-const fn zip_error(err: zip::result::ZipError) -> Error {
-    Error::ZipError { err }
+fn zip_error(err: &zip::result::ZipError) -> Error {
+    Error::Archive { details: err.to_string() }
 }
 
 fn compress<N: AsRef<str>, C: AsRef<str>>(files: &[(N, C)], progress_bar: &ScopedProgressBar) -> Result<Vec<u8>> {
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut zipper = ZipWriter::new(Cursor::new(Vec::new()));
     for (name, contents) in files {
-        zipper.start_file(name.as_ref(), options).map_err(zip_error)?;
+        zipper.start_file(name.as_ref(), options).map_err(|err| zip_error(&err))?;
         zipper.write_all(contents.as_ref().as_bytes()).map_err(Error::io(Path::new(name.as_ref())))?;
         progress_bar.inc(1);
     }
-    Ok(zipper.finish().map_err(zip_error)?.into_inner())
+    Ok(zipper.finish().map_err(|err| zip_error(&err))?.into_inner())
 }
 
 /// Compresses pieces on `workers` threads, then joins them in order, which copies the compressed data.
@@ -33,9 +33,11 @@ pub fn archive_files<N: AsRef<str> + Sync, C: AsRef<str> + Sync>(files: &[(N, C)
     let mut zipper = ZipWriter::new(std::fs::File::create(archive_path).map_err(Error::io(archive_path))?);
     for piece in pieces {
         let piece = piece.unwrap_or_else(|panic| resume_unwind(panic))?;
-        zipper.merge_archive(ZipArchive::new(Cursor::new(piece)).map_err(zip_error)?).map_err(zip_error)?;
+        zipper
+            .merge_archive(ZipArchive::new(Cursor::new(piece)).map_err(|err| zip_error(&err))?)
+            .map_err(|err| zip_error(&err))?;
     }
     // `Drop` would ignore a failure such as a full disk.
-    zipper.finish().map_err(zip_error)?;
+    zipper.finish().map_err(|err| zip_error(&err))?;
     Ok(())
 }

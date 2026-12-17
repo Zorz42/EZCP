@@ -84,7 +84,10 @@ impl<T: ToOutput> Task<T> {
 
     fn run_official_solution(&self, stub: &Stub, input: &str, official_solution: &mut Option<Runner>) -> Result<String> {
         let runner = if let Some(runner) = official_solution { runner } else { official_solution.insert(self.runner()?) };
-        let result = runner.spawn(&self.solution_source, input, self.limits)?.wait()?;
-        Ok(self.normalise_output(official_output(result, "on-demand generation", stub.generator + 1)?))
+        let result = runner
+            .spawn(&self.solution_source, input, self.limits)
+            .and_then(cpprunner::RunHandle::wait)
+            .map_err(Error::from_runner)?;
+        Ok(self.normalise_output(official_output(result, stub.subtask, stub.generator, stub.seed)?))
     }
 }

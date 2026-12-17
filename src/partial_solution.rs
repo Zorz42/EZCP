@@ -2,7 +2,7 @@ use crate::generate::GeneratedTest;
 use crate::progress::ScopedProgressBar;
 use crate::report::SubtaskResult;
 use crate::verdict::Verdict;
-use crate::{Result, Task, ToOutput};
+use crate::{Error, Result, Task, ToOutput};
 use cpprunner::{RunResult, Runner};
 use std::fmt::{Display, Write as _};
 
@@ -33,7 +33,8 @@ impl<T: ToOutput> Task<T> {
                     .map(|test| runner.spawn_checked(program, test.input.clone(), test.output.clone(), &self.checker, self.limits))
                     .collect::<cpprunner::Result<Vec<_>>>()
             })
-            .collect::<cpprunner::Result<Vec<_>>>()?;
+            .collect::<cpprunner::Result<Vec<_>>>()
+            .map_err(Error::from_runner)?;
 
         let progress_bar = ScopedProgressBar::new(&self.logger, tests.iter().map(Vec::len).sum::<usize>() as u64);
         let mut results = Vec::new();
@@ -44,7 +45,7 @@ impl<T: ToOutput> Task<T> {
             // Waited for in order, so the report does not depend on the order the runs finish in.
             // Breaking out drops, and so cancels, the subtask's remaining runs.
             for (test_idx, run) in runs.into_iter().enumerate() {
-                let run = run.wait()?;
+                let run = run.wait().map_err(Error::from_runner)?;
                 progress_bar.inc(1);
                 let verdict = Verdict::from(&run);
                 *result.verdicts.entry(verdict).or_insert(0) += 1;

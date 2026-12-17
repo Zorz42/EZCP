@@ -89,11 +89,11 @@ impl<T: ToOutput> Task<T> {
             .map_err(|fault| fault.into_error(subtask_idx, generator, seed))
     }
 
-    pub(crate) fn passes_extra_subtask(&self, partial: usize, subtask: usize) -> Error {
-        Error::PartialSolutionPassesExtraSubtask {
-            subtask_number: subtask + 1,
-            partial_number: partial + 1,
-            partial_name: self.solutions[partial].name.clone(),
+    pub(crate) fn passes_extra_subtask(&self, solution: usize, subtask: usize) -> Error {
+        Error::PartialSolutionPasses {
+            solution,
+            solution_name: self.solutions[solution].name.clone(),
+            subtask,
             subtask_name: self.subtasks[subtask].name.clone(),
         }
     }
@@ -190,12 +190,13 @@ impl<'task, T: ToOutput> Generation<'task, T> {
         let official_runs = draws
             .iter()
             .zip(&inputs)
-            .filter_map(|(&(generator, ..), input)| Some((generator, input.as_ref().ok()?.as_ref()?.1.clone())))
-            .map(|(generator, input)| Ok((generator, input.clone(), self.runner.spawn(self.official, input, limits)?)))
-            .collect::<cpprunner::Result<Vec<_>>>()?;
+            .filter_map(|(&(generator, seed, _), input)| Some((generator, seed, input.as_ref().ok()?.as_ref()?.1.clone())))
+            .map(|(generator, seed, input)| Ok((generator, seed, input.clone(), self.runner.spawn(self.official, input, limits)?)))
+            .collect::<cpprunner::Result<Vec<_>>>()
+            .map_err(Error::from_runner)?;
         let mut officials = Vec::with_capacity(official_runs.len());
-        for (generator, input, run) in official_runs {
-            let output: Arc<str> = match official_output(run.wait()?, "generation phase", generator + 1) {
+        for (generator, seed, input, run) in official_runs {
+            let output: Arc<str> = match official_output(run.wait().map_err(Error::from_runner)?, subtask_idx, generator, seed) {
                 Ok(output) => self.task.normalise_output(output).into(),
                 Err(err) => {
                     officials.push(Err(err));
@@ -203,9 +204,11 @@ impl<'task, T: ToOutput> Generation<'task, T> {
                 }
             };
             let check = |program| self.runner.spawn_checked(program, input.clone(), output.clone(), &self.task.checker, limits);
+            let accepted = self.runner.spawn_check(&self.task.checker, input.clone(), output.clone(), output.clone());
+            let partials = partials.iter().map(|&(i, program)| Ok((i, check(program)?))).collect::<cpprunner::Result<_>>();
             officials.push(Ok(Official {
-                accepted: self.runner.spawn_check(&self.task.checker, input.clone(), output.clone(), output.clone())?,
-                partials: partials.iter().map(|&(i, program)| Ok((i, check(program)?))).collect::<cpprunner::Result<_>>()?,
+                accepted: accepted.map_err(Error::from_runner)?,
+                partials: partials.map_err(Error::from_runner)?,
                 output,
             }));
         }
@@ -240,16 +243,18 @@ impl<'task, T: ToOutput> Generation<'task, T> {
             Ok(official) => official,
             Err(err) => return self.write_problem_file("failing_test.in", &run.input).and(Err(err)),
         };
-        if !official.accepted.wait()? {
+        if !official.accepted.wait().map_err(Error::from_runner)? {
             self.write_problem_file("failing_test.in", &run.input)?;
-            return Err(Error::SolutionFailed {
-                test_path: "generation phase".to_owned(),
-                gen_id: generator + 1,
+            return Err(Error::OfficialSolutionFailed {
+                subtask: self.subtask_idx,
+                generator,
+                seed,
+                verdict: Verdict::WrongAnswer,
             });
         }
         let (mut good_failed, mut bad_failed) = (false, Vec::new());
         for (i, partial) in official.partials {
-            let verdict = Verdict::from(&partial.wait()?);
+            let verdict = Verdict::from(&partial.wait().map_err(Error::from_runner)?);
             if verdict == Verdict::Ok {
                 continue;
             }
@@ -276,7 +281,7 @@ impl<'task, T: ToOutput> Generation<'task, T> {
         let Some(&(_, program)) = self.good.iter().find(|&&(i, _)| i == solution) else { return Ok(()) };
         self.good.retain(|&(i, _)| i != solution);
         // Outputs are not kept, so it is run again for its own.
-        let output = match self.runner.spawn(program, input, self.task.limits)?.wait()? {
+        let output = match self.runner.spawn(program, input, self.task.limits).and_then(RunHandle::wait).map_err(Error::from_runner)? {
             RunResult::Ok { output, .. } => Some(output),
             _ => None,
         };
@@ -305,13 +310,14 @@ impl<'task, T: ToOutput> Generation<'task, T> {
             None if wrong_output.is_file() => std::fs::remove_file(&wrong_output).map_err(Error::io(&wrong_output))?,
             None => {}
         }
-        Err(Error::PartialSolutionFailsSubtask {
-            partial_number: solution + 1,
-            subtask_number: self.subtask_idx + 1,
+        Err(Error::PartialSolutionFails {
+            solution,
+            solution_name: self.task.solutions[solution].name.clone(),
+            subtask: self.subtask_idx,
             subtask_name: self.subtask.name.clone(),
-            partial_name: self.task.solutions[solution].name.clone(),
-            verdict: verdict.code().to_owned(),
-            gen_id: generator + 1,
+            generator,
+            seed,
+            verdict,
         })
     }
 

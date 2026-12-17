@@ -1,3 +1,4 @@
+use crate::report::Verdict;
 use crate::tests::test_task;
 use crate::{Error, Mode, Result, Subtask, Task};
 
@@ -56,29 +57,19 @@ fn always_accept_checker_accepts_any_output() {
 #[test]
 fn always_accept_checker_with_bad_solution() {
     let result = run(Some(checker("true")), &printing("1\\n"), &[(&printing("999\\n"), &[])]);
-    assert!(
-        matches!(
-            result,
-            Err(Error::PartialSolutionPassesExtraSubtask {
-                subtask_number: 1,
-                partial_number: 1,
-                ..
-            })
-        ),
-        "got {result:?}"
-    );
+    assert!(matches!(result, Err(Error::PartialSolutionPasses { subtask: 0, solution: 0, .. })), "got {result:?}");
 }
 
 #[test]
 fn always_reject_checker_errors_on_main_solution() {
     let result = run(Some(checker("false")), &printing("1\\n"), &[]);
-    assert!(matches!(result, Err(Error::SolutionFailed { .. })), "got {result:?}");
+    assert!(matches!(result, Err(Error::OfficialSolutionFailed { verdict: Verdict::WrongAnswer, .. })), "got {result:?}");
 }
 
 #[test]
 fn checker_rejects_good_partial_solution_errors() {
     let result = run(Some(checker("output.rfind(\"main\", 0) == 0")), &printing("main\\n"), &[(&printing("partial\\n"), &[0])]);
-    assert!(matches!(result, Err(Error::PartialSolutionFailsSubtask { .. })), "got {result:?}");
+    assert!(matches!(result, Err(Error::PartialSolutionFails { .. })), "got {result:?}");
 }
 
 #[test]
@@ -118,5 +109,5 @@ fn a_failing_checker_is_an_error() {
 #[test]
 fn a_checker_that_does_not_compile_is_an_error() {
     let result = run(Some("int main() { nope }".to_owned()), &printing("1\\n"), &[]);
-    assert!(matches!(result, Err(Error::CompilerError { .. })), "got {result:?}");
+    assert!(matches!(result, Err(Error::CompileFailed { .. })), "got {result:?}");
 }

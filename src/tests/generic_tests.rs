@@ -1,3 +1,4 @@
+use crate::report::Verdict;
 use crate::tests::test_task;
 use crate::{Error, Mode, Subtask, Task};
 
@@ -64,7 +65,7 @@ fn test_times_out() {
         .with_time_limit(100)
         .with_solution_source(fibonacci)
         .with_subtask(Subtask::new(0, "").with_test(1, |_rng| "1\n".to_owned()));
-    assert!(matches!(task.run_mode(Mode::Files), Err(Error::SolutionTimedOut { .. })));
+    assert!(matches!(task.run_mode(Mode::Files), Err(Error::OfficialSolutionFailed { verdict: Verdict::TimedOut, .. })));
 }
 
 #[test]
@@ -73,7 +74,7 @@ fn test_compile_error() {
     let task = task
         .with_solution_source("int main() { this is a compile error }")
         .with_subtask(Subtask::new(0, "").with_test(1, |_rng| "1\n".to_owned()));
-    assert!(matches!(task.run_mode(Mode::Files), Err(Error::CompilerError { .. })));
+    assert!(matches!(task.run_mode(Mode::Files), Err(Error::CompileFailed { .. })));
 }
 
 #[test]
@@ -84,7 +85,7 @@ fn test_colliding_test_file_names_are_reported() {
         .with_input_file_name(|_, _, _| "test.in".to_owned())
         .with_output_file_name(|_, _, _| "test.out".to_owned())
         .with_subtask(Subtask::new(0, "").with_test(1, |_rng| "1\n".to_owned()).with_test(1, |_rng| "2\n".to_owned()));
-    assert!(matches!(task.run_mode(Mode::Files), Err(Error::TestAlreadyExists { .. })));
+    assert!(matches!(task.run_mode(Mode::Files), Err(Error::DuplicateFileName { .. })));
 }
 
 #[test]

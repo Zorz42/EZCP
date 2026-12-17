@@ -51,13 +51,14 @@ impl Display for Verdict {
     }
 }
 
-/// The output, or the error for the official solution failing.
-pub fn official_output(result: RunResult, test_path: &str, gen_id: usize) -> Result<String> {
-    let test_path = test_path.to_owned();
-    match result {
-        RunResult::Ok { output, .. } => Ok(output),
-        RunResult::TimedOut => Err(Error::SolutionTimedOut { test_path, gen_id }),
-        RunResult::MemoryLimitExceeded => Err(Error::SolutionOutOfMemory { test_path, gen_id }),
-        RunResult::ExitCode(_) | RunResult::Signal(_) | RunResult::OutputLimitExceeded => Err(Error::SolutionCrash { test_path, gen_id }),
-    }
+/// The output, or the error for the official solution failing on the test of `generator` of
+/// `subtask` with `seed`.
+pub fn official_output(result: RunResult, subtask: usize, generator: usize, seed: u64) -> Result<String> {
+    let verdict = match result {
+        RunResult::Ok { output, .. } => return Ok(output),
+        RunResult::TimedOut => Verdict::TimedOut,
+        RunResult::MemoryLimitExceeded => Verdict::MemoryLimitExceeded,
+        RunResult::ExitCode(_) | RunResult::Signal(_) | RunResult::OutputLimitExceeded => Verdict::Crashed,
+    };
+    Err(Error::OfficialSolutionFailed { subtask, generator, seed, verdict })
 }

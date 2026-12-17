@@ -156,7 +156,7 @@ fn seed_mode_still_verifies_partial_solutions() {
 
     let err = task.run_mode(Mode::Seeds).unwrap_err();
     assert!(
-        matches!(err, Error::PartialSolutionPassesExtraSubtask { .. } | Error::PartialSolutionFailsSubtask { .. }),
+        matches!(err, Error::PartialSolutionPasses { .. } | Error::PartialSolutionFails { .. }),
         "expected the partial solution to be caught, got {err}"
     );
     assert!(test_files(dir.path()).is_empty(), "a failed run should not leave tests behind");
@@ -263,8 +263,8 @@ fn seed_mode_catches_a_generator_that_is_not_reproducible() {
     let err = unfaithful_task(dir.path()).run_mode(Mode::Seeds).unwrap_err();
 
     let Error::GeneratorNotReproducible {
-        subtask_number,
-        gen_id,
+        subtask,
+        generator,
         attempts,
         details,
         ..
@@ -272,8 +272,8 @@ fn seed_mode_catches_a_generator_that_is_not_reproducible() {
     else {
         unreachable!("expected an unreproducible generator, got {err}")
     };
-    assert_eq!(*subtask_number, 1);
-    assert_eq!(*gen_id, 1);
+    assert_eq!(*subtask, 0);
+    assert_eq!(*generator, 0);
     assert_eq!(*attempts, crate::task::DEFAULT_REPRODUCIBILITY_CHECKS);
     assert!(details.contains("differ"), "{details}");
     let message = err.to_string();
