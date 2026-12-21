@@ -1,6 +1,9 @@
 use crate::rng::Rng;
 use crate::{Error, Result};
 
+pub const DEFAULT_REPRODUCIBILITY_CHECKS: usize = 10;
+const MAX_DEFAULT_JOBS: usize = 4;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum Mode {
@@ -13,28 +16,59 @@ pub enum Mode {
     Serve,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SeedChoice {
-    Fixed(u64),
-    Random,
+/// How [`Task::run_report`](crate::Task::run_report) runs a task. [`Task::run`](crate::Task::run)
+/// takes these from the command line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunOptions {
+    pub mode: Mode,
+    /// The master seed, in place of the task's.
+    pub seed: Option<u64>,
+    /// How many solutions run at once: by default one per CPU core, at most 4, as solutions competing
+    /// for the machine get less reliable verdicts. The tests do not depend on it.
+    pub jobs: Option<usize>,
+    /// In the final run, stop a partial solution on a subtask it is meant to fail at its first failed
+    /// test there; the rest are reported as skipped.
+    pub fail_fast: bool,
+    /// On by default: keep the outcomes of the solutions' runs in the build folder and reuse them, so
+    /// that a run is not repeated while the program, the input, the official output, the checker and
+    /// the limits stay the same.
+    pub cache: bool,
+    /// A solution that timed out or took over half the time limit on a test runs on it this many more
+    /// times, and the best of the runs counts and is cached.
+    pub timing_retries: usize,
+    /// How many times each kept test is rebuilt from its seed and compared: by default 10 in seed mode
+    /// and none otherwise.
+    pub reproducibility_checks: Option<usize>,
 }
 
-impl SeedChoice {
-    pub fn resolve(self) -> u64 {
-        match self {
-            Self::Fixed(seed) => seed,
-            Self::Random => Rng::from_entropy().next_u64(),
+impl Default for RunOptions {
+    fn default() -> Self {
+        Self {
+            mode: Mode::default(),
+            seed: None,
+            jobs: None,
+            fail_fast: false,
+            cache: true,
+            timing_retries: 0,
+            reproducibility_checks: None,
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+impl RunOptions {
+    pub(crate) fn workers(&self) -> usize {
+        self.jobs
+            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get).min(MAX_DEFAULT_JOBS))
+    }
+
+    pub(crate) fn num_reproducibility_checks(&self) -> usize {
+        self.reproducibility_checks.unwrap_or(if self.mode == Mode::Seeds { DEFAULT_REPRODUCIBILITY_CHECKS } else { 0 })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct CliOptions {
-    pub mode: Mode,
-    pub seed: Option<SeedChoice>,
-    pub jobs: Option<usize>,
-    pub fail_fast: bool,
-    pub no_cache: bool,
+    pub run: RunOptions,
     pub json: bool,
     pub help: bool,
 }
@@ -68,14 +102,12 @@ const fn invalid(details: String) -> Error {
     Error::InvalidArguments { details }
 }
 
-fn parse_seed(value: &str) -> Result<SeedChoice> {
+fn parse_seed(value: &str) -> Result<u64> {
     if value == "random" {
-        return Ok(SeedChoice::Random);
+        return Ok(Rng::from_entropy().next_u64());
     }
     let parsed = value.strip_prefix("0x").map_or_else(|| value.parse().ok(), |hex| u64::from_str_radix(hex, 16).ok());
-    parsed
-        .map(SeedChoice::Fixed)
-        .ok_or_else(|| invalid(format!("\"{value}\" is not a seed; give a number, a 0x-prefixed hexadecimal number, or `random`")))
+    parsed.ok_or_else(|| invalid(format!("\"{value}\" is not a seed; give a number, a 0x-prefixed hexadecimal number, or `random`")))
 }
 
 fn parse_jobs(value: &str) -> Result<usize> {
@@ -102,23 +134,23 @@ impl CliOptions {
                     {
                         return Err(invalid(format!("{first} and {argument} cannot both be given")));
                     }
-                    options.mode = match argument {
+                    options.run.mode = match argument {
                         "--seeds" => Mode::Seeds,
                         "--serve" => Mode::Serve,
                         _ => Mode::Files,
                     };
                 }
-                "--seed" => options.seed = Some(parse_seed(arguments.next().ok_or_else(|| invalid("--seed needs a value".to_owned()))?.as_ref())?),
-                "--jobs" => options.jobs = Some(parse_jobs(arguments.next().ok_or_else(|| invalid("--jobs needs a value".to_owned()))?.as_ref())?),
-                "--fail-fast" => options.fail_fast = true,
-                "--no-cache" => options.no_cache = true,
+                "--seed" => options.run.seed = Some(parse_seed(arguments.next().ok_or_else(|| invalid("--seed needs a value".to_owned()))?.as_ref())?),
+                "--jobs" => options.run.jobs = Some(parse_jobs(arguments.next().ok_or_else(|| invalid("--jobs needs a value".to_owned()))?.as_ref())?),
+                "--fail-fast" => options.run.fail_fast = true,
+                "--no-cache" => options.run.cache = false,
                 "--json" => options.json = true,
                 "-h" | "--help" => options.help = true,
                 _ => {
                     if let Some(value) = argument.strip_prefix("--seed=") {
-                        options.seed = Some(parse_seed(value)?);
+                        options.run.seed = Some(parse_seed(value)?);
                     } else if let Some(value) = argument.strip_prefix("--jobs=") {
-                        options.jobs = Some(parse_jobs(value)?);
+                        options.run.jobs = Some(parse_jobs(value)?);
                     } else {
                         return Err(invalid(format!("unknown argument \"{argument}\"")));
                     }

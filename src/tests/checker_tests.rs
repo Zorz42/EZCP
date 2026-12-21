@@ -1,6 +1,6 @@
 use crate::report::{Mismatch, Report, Verdict};
 use crate::tests::{mismatches, test_task};
-use crate::{Error, Mode, PartialSolution, Subtask, Task};
+use crate::{Error, PartialSolution, RunOptions, Subtask, Task};
 
 fn printing(output: &str) -> String {
     format!("#include <iostream>\nint main() {{ std::cout << \"{output}\"; }}")
@@ -19,18 +19,14 @@ fn checker(accepts: &str) -> String {
 /// Runs `main` and the partial solutions on one subtask of two empty tests.
 fn run(checker: Option<String>, main: &str, partials: &[(&str, &[usize])]) -> Report {
     let (_dir, task) = test_task();
-    let mut task = task
-        .with_solution(main)
-        .with_subtask(Subtask::new(0, "only subtask").with_test(2, |_rng| String::new()))
-        .with_min_failures(1)
-        .with_max_tries(10);
+    let mut task = task.solution(main).subtask(Subtask::new(0, "only subtask").test(2, |_rng| String::new())).min_failures(1).max_tries(10);
     if let Some(checker) = checker {
-        task = task.with_checker(&checker);
+        task = task.checker(&checker);
     }
     partials
         .iter()
-        .fold(task, |task, (source, passes)| task.with_partial_solution(PartialSolution::new("partial", *source).passes(passes)))
-        .run_report(Mode::Files)
+        .fold(task, |task, (source, passes)| task.partial_solution(PartialSolution::new("partial", *source).passes(passes)))
+        .run_report(RunOptions::default())
 }
 
 #[test]
@@ -76,13 +72,13 @@ fn checker_rejects_good_partial_solution_errors() {
 fn any_nonneg_integer_checker_end_to_end() {
     let echo = |answer: &str| format!("#include <iostream>\nint main() {{ int n; std::cin >> n; std::cout << {answer} << '\\n'; }}");
     let (_dir, task): (_, Task<String>) = test_task();
-    task.with_checker(checker("!output.empty() && output.find_first_not_of(\"0123456789\\n\") == std::string::npos"))
-        .with_solution(echo("n"))
-        .with_subtask(Subtask::new(0, "only subtask").with_test(0, |rng| rng.random_range(1_i32..=100).to_string()))
-        .with_partial_solution(PartialSolution::new("good", echo("0")).passes(&[0]))
-        .with_partial_solution(PartialSolution::new("bad", echo("-1")))
-        .with_min_failures(3)
-        .run_report(Mode::Files)
+    task.checker(checker("!output.empty() && output.find_first_not_of(\"0123456789\\n\") == std::string::npos"))
+        .solution(echo("n"))
+        .subtask(Subtask::new(0, "only subtask").test(0, |rng| rng.range(1_i32..=100).to_string()))
+        .partial_solution(PartialSolution::new("good", echo("0")).passes(&[0]))
+        .partial_solution(PartialSolution::new("bad", echo("-1")))
+        .min_failures(3)
+        .run_report(RunOptions::default())
         .into_result()
         .unwrap();
 }
@@ -91,13 +87,13 @@ fn any_nonneg_integer_checker_end_to_end() {
 fn a_checker_reads_the_input() {
     let (_dir, task): (_, Task<String>) = test_task();
     let echo = "#include <iostream>\nint main() { int n; std::cin >> n; std::cout << n + 1 << '\\n'; }";
-    task.with_checker(checker("std::stoi(output) > std::stoi(input)"))
-        .with_solution(echo)
-        .with_subtask(Subtask::new(0, "only subtask").with_test(5, |rng| rng.random_range(1_i32..=100).to_string()))
-        .with_partial_solution(PartialSolution::new("good", echo.replace("n + 1", "n + 50")).passes(&[0]))
-        .with_partial_solution(PartialSolution::new("bad", echo.replace("n + 1", "n")))
-        .with_min_failures(3)
-        .run_report(Mode::Files)
+    task.checker(checker("std::stoi(output) > std::stoi(input)"))
+        .solution(echo)
+        .subtask(Subtask::new(0, "only subtask").test(5, |rng| rng.range(1_i32..=100).to_string()))
+        .partial_solution(PartialSolution::new("good", echo.replace("n + 1", "n + 50")).passes(&[0]))
+        .partial_solution(PartialSolution::new("bad", echo.replace("n + 1", "n")))
+        .min_failures(3)
+        .run_report(RunOptions::default())
         .into_result()
         .unwrap();
 }

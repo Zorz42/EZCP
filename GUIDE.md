@@ -13,7 +13,7 @@ subtasks and fail the rest. Running the binary writes, under the task's path:
 | --- | --- |
 | `tests/test.SS.TTT.in`, `.out` | the tests: subtask `SS`, overall test `TTT`, both from 1 |
 | `tests.zip` | the same files |
-| `results.txt` | master seed, each solution's points and verdicts per subtask, test counts and size |
+| `results.txt` | each solution's points and verdicts per subtask, the size of the tests and the master seed |
 | `build/` | compiled solutions, cached by source |
 | `failing_test.in`, `failing_test_correct_output.out`, `failing_test_wrong_output.out` | after the official solution fails, or the first partial solution meant to pass that fails, the test it failed |
 
@@ -76,11 +76,11 @@ struct Input {
 
 fn input(rng: &mut Rng, size: RangeInclusive<usize>, values: RangeInclusive<i64>) -> Input {
     // Skewed towards the upper end: large tests break more solutions.
-    let (n, q) = (rng.random_range_skewed(size.clone(), 2), rng.random_range_skewed(size, 2));
+    let (n, q) = (rng.skewed(size.clone(), 2), rng.skewed(size, 2));
     Input {
         header: (n, q),
-        values: rng.random_vec(n, values),
-        queries: Lines((0..q).map(|_| rng.random_interval(1..=n)).collect()),
+        values: rng.vec(n, values),
+        queries: Lines((0..q).map(|_| rng.interval(1..=n)).collect()),
     }
 }
 
@@ -95,32 +95,32 @@ fn main() -> Result<()> {
     let sample = Input { header: (3, 2), values: vec![1, 2, 3], queries: Lines(vec![(1, 2), (2, 3)]) };
 
     Task::new("Range sums", "range_sums")
-        .with_solution(OFFICIAL)
-        .with_time_limit(1000)
-        .with_memory_limit(256)
-        .with_subtask(
+        .solution(OFFICIAL)
+        .time_limit(1000)
+        .memory_limit(256)
+        .subtask(
             Subtask::new(20, "n, q <= 1000, a_i <= 1000")
-                .with_fixed_test(sample)
-                .with_test(4, |rng| input(rng, 1..=1000, 1..=1000))
-                .with_test(2, |rng| input(rng, 1000..=1000, 1000..=1000))
-                .with_validator(|input: &Input| check(input, 1000, 1000)),
+                .fixed_test(sample)
+                .test(4, |rng| input(rng, 1..=1000, 1..=1000))
+                .test(2, |rng| input(rng, 1000..=1000, 1000..=1000))
+                .validator(|input: &Input| check(input, 1000, 1000)),
         )
-        .with_subtask(
+        .subtask(
             Subtask::new(30, "n, q <= 1000")
-                .with_test(4, |rng| input(rng, 1..=1000, 1..=1_000_000_000))
-                .with_test(2, |rng| input(rng, 1000..=1000, 1_000_000_000..=1_000_000_000))
+                .test(4, |rng| input(rng, 1..=1000, 1..=1_000_000_000))
+                .test(2, |rng| input(rng, 1000..=1000, 1_000_000_000..=1_000_000_000))
                 // Only for the hunt: tests that overflow for sure.
-                .with_test(0, |rng| input(rng, 900..=1000, 900_000_000..=1_000_000_000))
-                .with_validator(|input: &Input| check(input, 1000, 1_000_000_000)),
+                .test(0, |rng| input(rng, 900..=1000, 900_000_000..=1_000_000_000))
+                .validator(|input: &Input| check(input, 1000, 1_000_000_000)),
         )
-        .with_subtask(
+        .subtask(
             Subtask::new(50, "n, q <= 200000")
-                .with_test(6, |rng| input(rng, 1..=200_000, 1..=1_000_000_000))
-                .with_test(2, |rng| input(rng, 200_000..=200_000, 1..=1_000_000_000))
-                .with_validator(|input: &Input| check(input, 200_000, 1_000_000_000)),
+                .test(6, |rng| input(rng, 1..=200_000, 1..=1_000_000_000))
+                .test(2, |rng| input(rng, 200_000..=200_000, 1..=1_000_000_000))
+                .validator(|input: &Input| check(input, 200_000, 1_000_000_000)),
         )
-        .with_partial_solution(PartialSolution::new("brute force", BRUTE_FORCE).passes(&[0, 1]))
-        .with_partial_solution(PartialSolution::new("int sums", INT_SUMS).passes(&[0]))
+        .partial_solution(PartialSolution::new("brute force", BRUTE_FORCE).passes(&[0, 1]))
+        .partial_solution(PartialSolution::new("int sums", INT_SUMS).passes(&[0]))
         .run()
 }
 ```
@@ -133,18 +133,18 @@ non-zero exit code, on any failure.
 
 - **All randomness comes from the generator's `rng`.** A test is stored and rebuilt as its generator
   plus a seed. Never use `rand`, the clock, `HashMap`/`HashSet` iteration order, or a random value
-  drawn outside the generator and captured. Captured constants are fine. `--seeds` and
-  `with_reproducibility_checks(n)` catch violations (`GeneratorNotReproducible`).
+  drawn outside the generator and captured. Captured constants are fine. `--seeds`
+  catches violations (`GeneratorNotReproducible`).
 - Generators and validators are `Fn + Send + Sync + 'static`: `move` constants in, keep no mutable
   state.
 - Every subtask of a task has the same input type `T`: a derived struct, a `Graph`, a `String`, etc.
-- `PartialSolution::passes` and `with_min_failures` count subtasks from **zero**; numbers in messages and file names
+- `PartialSolution::passes` and `min_failures` count subtasks from **zero**; numbers in messages and file names
   count from one.
-- `with_fixed_test` needs `T: Clone`. `Graph` is not `Clone`; write a fixed graph as `with_test(1, ...)`.
+- `fixed_test` needs `T: Clone`.
 - Validators assert the subtask's constraints. A panic in a generator or validator ends the run with
   its message, so validate every subtask.
 - Inputs and official outputs have their whitespace normalised (runs collapse, one trailing newline)
-  unless `with_normalised_whitespace(false)`.
+  unless `normalised_whitespace(false)`.
 - Time limits are CPU milliseconds, memory limits megabytes of peak memory.
 
 ## Writing inputs
@@ -168,31 +168,31 @@ struct Case { n: usize, values: Vec<i64> }
 
 // t cases whose n add up to 200000.
 let sizes = rng.partition(200_000_usize, t, 1);
-Counted(sizes.into_iter().map(|n| Case { n, values: rng.random_vec(n, 1..=1_000_000_000) }).collect())
+Counted(sizes.into_iter().map(|n| Case { n, values: rng.vec(n, 1..=1_000_000_000) }).collect())
 ```
 
 A hand-written impl writes into the buffer: `impl ToOutput for X { fn write_output(self, out: &mut String) { ... } }`.
 
 ## Rng
 
-`random_range(a..=b)` (integers, floats, `char`), `random_range_skewed(range, k)` (max of `k + 1`
-draws; negative `k`: min of `1 - k`), `random_vec(n, range)`, `random_interval(range)` (`l <= r`),
+`range(a..=b)` (integers, floats, `char`), `skewed(range, k)` (max of `k + 1`
+draws; negative `k`: min of `1 - k`), `vec(n, range)`, `interval(range)` (`l <= r`),
 `distinct(k, range)`, `shuffled(iter)` (`shuffled(1..=n)` for a permutation), `shuffle(&mut slice)`,
-`partition(total, parts, min_part)`, `random_string(n, alphabet)`, `choose(&slice)`,
-`weighted_index(&[w0, w1, ...])`, `random_bool(p)`, `random_f64()`, `next_u64()`.
+`partition(total, parts, min_part)`, `string(n, alphabet)`, `choose(&slice)`,
+`weighted_index(&[w0, w1, ...])`, `bool(p)`, `f64()`, `next_u64()`.
 
 ## Graph
 
 Nodes are `0..n` in code and written from 1 (`zero_based()` to change that). Edges are written in
 random order with random end order (directed edges keep their direction).
 
-- Trees (format `Tree`: `n`, then `n - 1` edges): `new_random_tree` (about `ln n` deep),
-  `new_random_uniform_tree` (`sqrt n`), `new_random_deep_tree` (`n / 2`), `new_random_path`,
-  `new_star`, `new_caterpillar(rng, n, spine)`, `new_binary_tree`.
-- Graphs (format `EdgeList`: `n m`, then the edges): `new_empty`, `new_full`, `new_random(rng, n, m)`,
-  `new_random_connected(rng, n, m)`, `new_random_bipartite(rng, n, m)`, `new_random_forest(rng, n,
-  trees)`, `new_cycle`, `new_grid(rng, rows, columns)`, and directed `new_empty_directed`,
-  `new_random_directed`, `new_random_dag`.
+- Trees (format `Tree`: `n`, then `n - 1` edges): `random_tree` (about `ln n` deep),
+  `random_uniform_tree` (`sqrt n`), `random_deep_tree` (`n / 2`), `random_path`,
+  `star`, `caterpillar(rng, n, spine)`, `binary_tree`.
+- Graphs (format `EdgeList`: `n m`, then the edges): `empty`, `full`, `random(rng, n, m)`,
+  `random_connected(rng, n, m)`, `random_bipartite(rng, n, m)`, `random_forest(rng, n,
+  trees)`, `cycle`, `grid(rng, rows, columns)`, and directed `empty_directed`,
+  `random_directed`, `random_dag`.
 - `with_format(GraphFormat::ParentList)`: `n`, then the parents of nodes 2..n rooted at 1, and the
   weights on a third line if any. `GraphFormat::EdgesOnly`: the edges alone, for a custom header.
 - `with_random_weights(rng, 1..=x)` / `with_weights(vec)` add a weight after each edge; add every
@@ -204,11 +204,11 @@ Mix tree shapes in one generator: a solution is often slow or wrong on only one 
 
 ```rust,ignore
 match rng.weighted_index(&[3, 2, 2, 1, 1]) {
-    0 => Graph::new_random_uniform_tree(rng, n),
-    1 => Graph::new_random_deep_tree(rng, n),
-    2 => Graph::new_random_path(rng, n),
-    3 => Graph::new_star(rng, n),
-    _ => Graph::new_caterpillar(rng, n, n.div_ceil(2)),
+    0 => Graph::random_uniform_tree(rng, n),
+    1 => Graph::random_deep_tree(rng, n),
+    2 => Graph::random_path(rng, n),
+    3 => Graph::star(rng, n),
+    _ => Graph::caterpillar(rng, n, n.div_ceil(2)),
 }
 ```
 
@@ -220,16 +220,15 @@ match rng.weighted_index(&[3, 2, 2, 1, 1]) {
 - A few initial tests per generator (2–6) is enough; the hunt adds what the partial solutions need.
 - Targeted generators that are only for the hunt get count 0, so they add tests only when those tests
   break something.
-- Put the statement's samples first, with `with_fixed_test`, in the first subtask they satisfy.
-- `with_stress_tests(n)` on a subtask runs each generator `n` times through the solutions meant to
+- Put the statement's samples first, with `fixed_test`, in the first subtask they satisfy.
+- `stress_tests(n)` on a subtask runs each generator `n` times through the solutions meant to
   pass before generating, which catches a generator that breaks the constraints or the solutions.
-- `with_min_failures(n)` and `with_max_tries(n)`, on the task or a subtask, tune how hard the hunt
-  tries (5 and 100).
-- `PartialSolution::with_min_failures(subtask, n)` sets a partial solution's own target there; 1 suits
+- `Task::min_failures(n)` and `Task::max_tries(n)` tune how hard the hunt tries (5 and 100).
+- `PartialSolution::min_failures(subtask, n)` sets a partial solution's own target there; 1 suits
   a subtask it is far too slow for.
 - Slow partial solutions spend the whole time limit on each test they are meant to fail; `--fail-fast`
   stops them at the first failure of such a subtask in the final run.
-- Several correct answers: `with_checker(source)`, a C++ checker run as `checker input output
+- Several correct answers: `checker(source)`, a C++ checker run as `checker input output
   official_output` that exits with 0 to accept and 1 or 2 to reject. It must accept the official
   output itself.
 
@@ -243,7 +242,7 @@ match rng.weighted_index(&[3, 2, 2, 1, 1]) {
 | `InvalidSubtaskIndex` | A subtask index counted from one. |
 | `GeneratorNotReproducible` | A generator uses randomness other than its `rng`. |
 | `GeneratorPanicked`, `ValidatorRejected` | A generator panicked, or a validator rejected its test: the subtask, generator, seed and message say which. |
-| `DeclarationsMismatch` | Partial solutions do other than declared; the log and the report (`--json`) list each. One that failed a subtask it is declared to pass names the verdict, generator and seed, and the first such test is in the `failing_test*` files: fix the solution, its subtask list, or the generator. One that passes a subtask it is declared to fail has no test there that breaks it: add a generator aimed at its weakness (count 0 if it should only hunt), raise `with_max_tries`, or fix the subtask list. |
+| `DeclarationsMismatch` | Partial solutions do other than declared; the log and the report (`--json`) list each. One that failed a subtask it is declared to pass names the verdict, generator and seed, and the first such test is in the `failing_test*` files: fix the solution, its subtask list, or the generator. One that passes a subtask it is declared to fail has no test there that breaks it: add a generator aimed at its weakness (count 0 if it should only hunt), raise `max_tries`, or fix the subtask list. |
 | `DuplicateFileName` | Custom file names collide. |
 
 Warnings that do not fail the run but weaken the tests: "only has X of the Y tests that partial
@@ -253,27 +252,16 @@ generator with too small a range keeps repeating itself).
 ## Reading `results.txt`
 
 ```text
-Master seed: 0x455a435053454544
-Running official solution:
-Points 100/100
-Lines of code: 18
-Results:
-- Subtask 1: OK (5) 0ms 1.8MB
-- Subtask 2: OK (10) 114ms 1.7MB
-Running partial solution 1: x/2
-Points 10/100
-Lines of code: 12
-Results:
-- Subtask 1: OK (5) 0ms 1.7MB
-- Subtask 2: WA (10)
-Tests size: 23.74MB
-Subtask 1: 5 tests
-Subtask 2: 10 tests
+                 1             2
+official   100   5 OK 0ms      10 OK 114ms
+x/2         10   5 OK 0ms      10 WA
+15 tests, 23.74MB, seed 0x455a435053454544, 4.92s
 ```
 
-Verdict counts per subtask (`OK`, `WA`, `TLE`, `MLE`, `RTE`, `skipped` with `--fail-fast`), then the
-slowest time and largest memory if all passed. Check that the official solution's slowest time is
-well below the limit, and that every partial solution scores what it should.
+A row per solution: its points, then its verdicts on each subtask (`OK`, `WA`, `TLE`, `MLE`, `RTE`,
+`skipped` with `--fail-fast`) and the slowest time if all passed. Peak memory is in the `--json`
+report. Check that the official solution's slowest time is well below the limit, and that every
+partial solution scores what it should. One that is `not as declared` was left out; the log says why.
 
 ## Checklist
 

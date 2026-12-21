@@ -39,12 +39,12 @@ impl<T: ToOutput> Task<T> {
     fn rebuild(&self, stub: &Stub, official_solution: &mut Option<Runner>) -> Result<String> {
         let Some(subtask) = self.subtasks.get(stub.subtask) else {
             return Err(Error::InvalidStub {
-                details: format!("there is no subtask {}; this task has {}", stub.subtask, self.subtasks.len()),
+                details: format!("there is no subtask {}; this task has {}", stub.subtask + 1, self.subtasks.len()),
             });
         };
         if stub.generator >= subtask.num_generators() {
             return Err(Error::InvalidStub {
-                details: format!("there is no generator {} in subtask {}; it has {}", stub.generator, stub.subtask, subtask.num_generators()),
+                details: format!("there is no generator {} in subtask {}; it has {}", stub.generator + 1, stub.subtask + 1, subtask.num_generators()),
             });
         }
 
@@ -67,14 +67,18 @@ impl<T: ToOutput> Task<T> {
                         details: format!(
                             "generator {} of subtask {} no longer produces the test written for seed {:#018x}; \
                              the task's generators changed after the tests were made, so they have to be regenerated",
-                            stub.generator, stub.subtask, stub.seed
+                            stub.generator + 1,
+                            stub.subtask + 1,
+                            stub.seed
                         ),
                     });
                 }
                 // With a custom checker another output can be just as correct.
                 Part::Output => warn!(
                     "The official solution produced a different output for generator {} of subtask {} on seed {:#018x} than it did when the tests were made.",
-                    stub.generator, stub.subtask, stub.seed
+                    stub.generator + 1,
+                    stub.subtask + 1,
+                    stub.seed
                 ),
             }
         }

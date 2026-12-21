@@ -63,11 +63,11 @@ impl Rng {
         (product >> 64) as u64
     }
 
-    pub fn random_range<T: SampleUniform, R: RangeBounds<T>>(&mut self, range: R) -> T {
+    pub fn range<T: SampleUniform, R: RangeBounds<T>>(&mut self, range: R) -> T {
         T::sample(self, range)
     }
 
-    pub fn random_bool(&mut self, probability: f64) -> bool {
+    pub fn bool(&mut self, probability: f64) -> bool {
         // 53 bits, so every f64 probability is exact.
         const SCALE: f64 = (1_u64 << 53) as f64;
 
@@ -77,7 +77,7 @@ impl Rng {
     }
 
     /// Uniform in `[0, 1)`.
-    pub const fn random_f64(&mut self) -> f64 {
+    pub const fn f64(&mut self) -> f64 {
         (self.next_u64() >> 11) as f64 / (1_u64 << 53) as f64
     }
 
@@ -98,21 +98,21 @@ impl Rng {
         Some(&slice[idx])
     }
 
-    pub fn random_vec<T: SampleUniform, R: RangeBounds<T> + Clone>(&mut self, len: usize, range: R) -> Vec<T> {
-        (0..len).map(|_| self.random_range(range.clone())).collect()
+    pub fn vec<T: SampleUniform, R: RangeBounds<T> + Clone>(&mut self, len: usize, range: R) -> Vec<T> {
+        (0..len).map(|_| self.range(range.clone())).collect()
     }
 
     /// Two values from `range`, the smaller first.
-    pub fn random_interval<T: SampleUniform + PartialOrd, R: RangeBounds<T> + Clone>(&mut self, range: R) -> (T, T) {
-        let (first, second) = (self.random_range(range.clone()), self.random_range(range));
+    pub fn interval<T: SampleUniform + PartialOrd, R: RangeBounds<T> + Clone>(&mut self, range: R) -> (T, T) {
+        let (first, second) = (self.range(range.clone()), self.range(range));
         if second < first { (second, first) } else { (first, second) }
     }
 
     /// The largest of `skew + 1` draws, or for a negative `skew` the smallest of `1 - skew`.
-    pub fn random_range_skewed<T: SampleUniform + PartialOrd, R: RangeBounds<T> + Clone>(&mut self, range: R, skew: i32) -> T {
-        let mut best = self.random_range(range.clone());
+    pub fn skewed<T: SampleUniform + PartialOrd, R: RangeBounds<T> + Clone>(&mut self, range: R, skew: i32) -> T {
+        let mut best = self.range(range.clone());
         for _ in 0..skew.unsigned_abs() {
-            let other = self.random_range(range.clone());
+            let other = self.range(range.clone());
             if (skew > 0 && other > best) || (skew < 0 && other < best) {
                 best = other;
             }
@@ -181,7 +181,7 @@ impl Rng {
             .collect()
     }
 
-    pub fn random_string(&mut self, len: usize, alphabet: &str) -> String {
+    pub fn string(&mut self, len: usize, alphabet: &str) -> String {
         let letters: Vec<char> = alphabet.chars().collect();
         assert!(!letters.is_empty(), "cannot build a string from an empty alphabet");
         (0..len).map(|_| letters[self.below(letters.len() as u64) as usize]).collect()
@@ -228,7 +228,7 @@ macro_rules! seal {
 
 seal!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64, char);
 
-/// Types [`Rng::random_range`] draws: the primitive integers, floats and `char`. Sealed.
+/// Types [`Rng::range`] draws: the primitive integers, floats and `char`. Sealed.
 pub trait SampleUniform: sealed::Sealed + Sized {
     fn sample<R: RangeBounds<Self>>(rng: &mut Rng, range: R) -> Self;
 }
@@ -308,7 +308,7 @@ macro_rules! impl_sample_uniform_for_floats {
                         empty_range();
                     }
 
-                    let value = (f64::from(low) + (f64::from(high) - f64::from(low)) * rng.random_f64()) as Self;
+                    let value = (f64::from(low) + (f64::from(high) - f64::from(low)) * rng.f64()) as Self;
                     // Rounding can reach the end of the range.
                     if value < high {
                         value

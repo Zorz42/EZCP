@@ -175,11 +175,11 @@ mod same_bytes_as_before {
     /// Text whose whitespace is as awkward as a hand-written generator's can be.
     fn text(rng: &mut Rng) -> String {
         let pieces = ["", "", "a", "7", " ", "\n", "x y", "b\n", "c ", "\t", " d", "\n\n", "\u{e9}", "e\r\n"];
-        (0..rng.random_range(0..3)).map(|_| *rng.choose(&pieces).unwrap_or(&"")).collect()
+        (0..rng.range(0..3)).map(|_| *rng.choose(&pieces).unwrap_or(&"")).collect()
     }
 
     fn texts(rng: &mut Rng) -> Vec<String> {
-        (0..rng.random_range(0..4)).map(|_| text(rng)).collect()
+        (0..rng.range(0..4)).map(|_| text(rng)).collect()
     }
 
     /// Also checks that appending to a buffer gives the same bytes whatever
@@ -199,7 +199,7 @@ mod same_bytes_as_before {
         for _ in 0..3000 {
             let (a, b, c) = (text(&mut rng), text(&mut rng), text(&mut rng));
             let (list, other) = (texts(&mut rng), texts(&mut rng));
-            let number = rng.random_range(-1000..=1000_i64);
+            let number = rng.range(-1000..=1000_i64);
 
             assert_renders(&list, &old_vec(&list));
             assert_renders(&list.as_slice(), &old_vec(&list));
@@ -248,8 +248,8 @@ mod same_bytes_as_before {
         let mut rng = Rng::from_seed(7);
         for _ in 0..20_000 {
             // Every length of number, not just the long ones a uniform draw gives.
-            let shift = rng.random_range(0..64_u32);
-            let (signed, unsigned) = (rng.random_range::<i64, _>(..) >> shift, rng.random_range::<u64, _>(..) >> shift);
+            let shift = rng.range(0..64_u32);
+            let (signed, unsigned) = (rng.range::<i64, _>(..) >> shift, rng.range::<u64, _>(..) >> shift);
             assert_eq!(signed.to_output(), signed.to_string());
             assert_eq!(unsigned.to_output(), unsigned.to_string());
         }

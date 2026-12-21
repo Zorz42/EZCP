@@ -4,7 +4,7 @@ use thiserror::Error;
 
 /// Subtasks, generators and partial solutions are indices from zero, as everywhere in the API; the
 /// messages count them from one, as the logs do.
-#[derive(Error, Debug)]
+#[derive(Error)]
 #[non_exhaustive]
 pub enum Error {
     #[error("I/O error with {}: {source}", path.display())]
@@ -87,6 +87,13 @@ pub enum Error {
         subtask: usize,
         num_subtasks: usize,
     },
+}
+
+/// The message, since that is what `main` prints of an error it returns.
+impl std::fmt::Debug for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
 }
 
 impl Error {

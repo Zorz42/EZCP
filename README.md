@@ -44,10 +44,10 @@ struct Input {
 
 fn main() -> Result<()> {
     Task::new("Sum", "sum")
-        .with_solution(SOLUTION)
-        .with_subtask(Subtask::new(100, "n <= 1000").with_test(10, |rng| {
-            let n = rng.random_range(1..=1000);
-            Input { n, values: rng.random_vec(n, 0..=1_000_000) }
+        .solution(SOLUTION)
+        .subtask(Subtask::new(100, "n <= 1000").test(10, |rng| {
+            let n = rng.range(1..=1000);
+            Input { n, values: rng.vec(n, 0..=1_000_000) }
         }))
         .run()
 }
@@ -65,8 +65,8 @@ itself.
 
 For each subtask: the stress tests, if asked for; the initial tests of every generator; then the
 hunt, which draws candidates from the subtask's generators and keeps those that break a partial
-solution meant to fail the subtask, until each such solution has failed `with_min_failures` tests (5)
-or `with_max_tries` candidates in a row (100) broke nothing. A partial solution meant to pass that
+solution meant to fail the subtask, until each such solution has failed `min_failures` tests (5)
+or `max_tries` candidates in a row (100) broke nothing. A partial solution meant to pass that
 fails, or one meant to fail that fails nothing, is an error. Every solution then runs on the finished
 tests for `results.txt`, and only then are the tests written.
 
@@ -94,21 +94,21 @@ cases go into one input. A hand-written `ToOutput` implements `write_output`.
 
 | Method | Returns |
 | --- | --- |
-| `random_range(1..=n)` | a value from a range of integers, floats or `char`s |
-| `random_range_skewed(1..=n, 3)` | the same, leaning to the upper end (the lower if negative) |
-| `random_vec(n, 1..=x)` | `n` such values |
-| `random_interval(1..=n)` | two such values, the smaller first |
+| `range(1..=n)` | a value from a range of integers, floats or `char`s |
+| `skewed(1..=n, 3)` | the same, leaning to the upper end (the lower if negative) |
+| `vec(n, 1..=x)` | `n` such values |
+| `interval(1..=n)` | two such values, the smaller first |
 | `distinct(k, 1..=n)` | `k` different values |
 | `shuffled(items)`, `shuffle(&mut slice)` | random orders (`shuffled(1..=n)` for a permutation) |
 | `partition(total, parts, min)` | sizes adding up to `total`, as for a limit on the sum of `n` |
-| `random_string(n, "abc")` | a string over an alphabet |
+| `string(n, "abc")` | a string over an alphabet |
 | `choose(&slice)`, `weighted_index(&[3, 1])` | a random element, an index with odds |
-| `random_bool(p)`, `random_f64()` | a coin toss, a value in `[0, 1)` |
+| `bool(p)`, `f64()` | a coin toss, a value in `[0, 1)` |
 
-`Graph` builds graphs: `new_random`, `new_random_connected`, `new_random_bipartite`, `new_full`,
-`new_cycle`, `new_grid`, `new_random_forest`, the directed `new_random_directed` and `new_random_dag`,
-and trees: `new_random_tree` (shallow), `new_random_uniform_tree`, `new_random_deep_tree`,
-`new_random_path`, `new_star`, `new_caterpillar`, `new_binary_tree`. It takes weights
+`Graph` builds graphs: `random`, `random_connected`, `random_bipartite`, `full`,
+`cycle`, `grid`, `random_forest`, the directed `random_directed` and `random_dag`,
+and trees: `random_tree` (shallow), `random_uniform_tree`, `random_deep_tree`,
+`random_path`, `star`, `caterpillar`, `binary_tree`. It takes weights
 (`with_random_weights`), new labels (`with_shuffled_labels`) and other layouts (`with_format`,
 `zero_based`), and answers `is_tree`, `is_connected`, `is_bipartite`, `degree` and so on.
 
@@ -116,20 +116,29 @@ and trees: `new_random_tree` (shallow), `new_random_uniform_tree`, `new_random_d
 
 ```rust,ignore
 Subtask::new(30, "n <= 1000")
-    .with_test(5, |rng| ...)              // five tests from this generator
-    .with_test(0, |rng| ...)              // only used by the hunt
-    .with_fixed_test(sample)              // one hand-written test
-    .with_validator(|input| assert!(...)) // panics on a test outside the constraints
-    .with_stress_tests(100)               // runs each generator 100 times first
+    .test(5, |rng| ...)              // five tests from this generator
+    .test(0, |rng| ...)              // only used by the hunt
+    .fixed_test(sample)              // one hand-written test
+    .validator(|input| assert!(...)) // panics on a test outside the constraints
+    .stress_tests(100)               // runs each generator 100 times first
 ```
 
-`Task::with_partial_solution(PartialSolution::new(name, source).passes(&[0, 2]))` adds a solution
-that has to pass exactly the subtasks listed, counted from zero, and fail the others. `with_checker(source)` replaces the
-comparison of whitespace-separated tokens with a C++ checker, run as `checker input output
-official_output` on three files, that exits with 0 to accept and 1 or 2 to reject, as testlib
-checkers do. `with_time_limit` is in
-milliseconds of CPU time (5000); `with_memory_limit` in megabytes of peak memory (none). The results
-list each solution's slowest time and largest memory on every subtask.
+`Task::partial_solution(PartialSolution::new(name, source).passes(&[0, 2]))` adds a solution that has
+to pass exactly the subtasks listed, counted from zero, and fail the others. `checker(source)`
+replaces the comparison of whitespace-separated tokens with a C++ checker, run as `checker input
+output official_output` on three files, that exits with 0 to accept and 1 or 2 to reject, as testlib
+checkers do. `time_limit` is in milliseconds of CPU time (5000); `memory_limit` in megabytes of peak
+memory (none). `file_names` names the test files.
+
+The results are a table of each solution's points and its verdicts on every subtask, with the slowest
+time where it passed:
+
+```text
+                 1             2              3
+official   100   5 OK 1ms      10 OK 262ms    10 OK 239ms
+x/2         10   5 OK 4ms      10 WA          10 WA
+25 tests, 23.74MB, seed 0x455a435053454544, 4.92s
+```
 
 ## Command line
 
@@ -144,27 +153,28 @@ list each solution's slowest time and largest memory on every subtask.
 | `--no-cache` | Run every solution again, rather than reuse the outcomes kept in the build folder while the program, input, official output, checker and limits stay the same. |
 | `--json` | Print what the run found as one JSON object on stdout. |
 
-`with_seed`, `with_jobs`, `with_fail_fast` and `with_cache` set the same in code. `RUST_LOG` sets how much is logged (`info` by default; `RUST_LOG=debug` for more, `off` for
-nothing).
+`RUST_LOG` sets how much is logged (`info` by default; `debug` for more, `off` for nothing).
 
 ## For programs
 
-`Task::run_report(mode)` runs in the mode given, ignoring the command line, and returns a `Report`
+`Task::run_report(options)` takes `RunOptions` instead of the command line and returns a `Report`
 (`into_result` turns it into the error alone): each solution's verdicts, time
 and memory on every subtask, the mismatches between what partial solutions are declared to pass and
 what they do (with the failing test cut to 1 kB), the tests with their generators and seeds, and the
 error, if any, with its kind. `to_json` gives what `--json` prints; in it everything counts from zero.
 
-- `PartialSolution::with_min_failures(subtask, n)` sets how many tests of that subtask the solution
+- `PartialSolution::min_failures(subtask, n)` sets how many tests of that subtask the solution
   has to fail. One is enough where failing is certain, and spares the hunt's time limits.
-- `with_timing_retries(n)` runs a solution again where it timed out or took over half the limit, and
-  keeps the best.
+- `RunOptions` has what the command line sets, and `timing_retries`: a solution runs again that many
+  times where it timed out or took over half the limit, and the best run counts.
+- `run` and `run_report` return the error without logging it; its `Debug` is its message, so `main`
+  can return it.
 - A generator that panics ends the run with `GeneratorPanicked`, a validator with `ValidatorRejected`,
   each with the subtask, generator, seed and message.
 
 With `--seeds`, everything is generated and verified as usual, and the file names and archive are the
 same; only the data is left out, so `examples/example2` takes 12 kB instead of 22 MB. Each kept test is
-first rebuilt from its seed ten times (`with_reproducibility_checks`), so a generator that is not
+first rebuilt from its seed ten times (`RunOptions::reproducibility_checks`), so a generator that is not
 faithful to its `Rng` fails the run instead of leaving a seed behind that does not rebuild its test.
 
 ```console

@@ -43,10 +43,11 @@ impl Hasher for EdgeHasher {
 
 /// A simple graph, undirected unless built directed; the structural checks ignore directions.
 ///
-/// Every constructor takes the generator's `Rng`, even for a fixed shape such as `new_star`: it draws
+/// Every constructor takes the generator's `Rng`, even for a fixed shape such as `star`: it draws
 /// a seed there from which the output shuffles the order of the edges and of the ends of each
 /// undirected edge, so that solutions cannot rely on either. Writing the same graph twice gives the
 /// same text.
+#[derive(Clone)]
 pub struct Graph {
     /// In a directed graph, the nodes the edges lead to.
     adjacency: Vec<Vec<usize>>,
@@ -90,18 +91,18 @@ impl Graph {
     }
 
     #[must_use]
-    pub fn new_empty(rng: &mut Rng, n: usize) -> Self {
+    pub fn empty(rng: &mut Rng, n: usize) -> Self {
         Self::new(rng, n, false)
     }
 
     #[must_use]
-    pub fn new_empty_directed(rng: &mut Rng, n: usize) -> Self {
+    pub fn empty_directed(rng: &mut Rng, n: usize) -> Self {
         Self::new(rng, n, true)
     }
 
     #[must_use]
-    pub fn new_full(rng: &mut Rng, n: usize) -> Self {
-        let mut result = Self::new_empty(rng, n);
+    pub fn full(rng: &mut Rng, n: usize) -> Self {
+        let mut result = Self::empty(rng, n);
         for u in 0..n {
             for v in 0..u {
                 result.add_edge(u, v);
@@ -111,27 +112,27 @@ impl Graph {
     }
 
     #[must_use]
-    pub fn new_random(rng: &mut Rng, n: usize, m: usize) -> Self {
+    pub fn random(rng: &mut Rng, n: usize, m: usize) -> Self {
         assert_edges_fit(n, m, max_simple_edges(n), "graph");
-        let mut result = Self::new_empty(rng, n);
+        let mut result = Self::empty(rng, n);
         result.add_random_edges(rng, m, max_simple_edges(n), false, |u, v| (u, v));
         result
     }
 
     /// Two nodes may be joined in both directions.
     #[must_use]
-    pub fn new_random_directed(rng: &mut Rng, n: usize, m: usize) -> Self {
+    pub fn random_directed(rng: &mut Rng, n: usize, m: usize) -> Self {
         assert_edges_fit(n, m, 2 * max_simple_edges(n), "directed graph");
-        let mut result = Self::new_empty_directed(rng, n);
+        let mut result = Self::empty_directed(rng, n);
         result.add_random_edges(rng, m, 2 * max_simple_edges(n), true, |u, v| (u, v));
         result
     }
 
     /// The nodes are in no particular topological order.
     #[must_use]
-    pub fn new_random_dag(rng: &mut Rng, n: usize, m: usize) -> Self {
+    pub fn random_dag(rng: &mut Rng, n: usize, m: usize) -> Self {
         assert_edges_fit(n, m, max_simple_edges(n), "directed acyclic graph");
-        let mut result = Self::new_empty_directed(rng, n);
+        let mut result = Self::empty_directed(rng, n);
         // Edges lead forward in a random order of the nodes.
         let position = rng.shuffled(0..n);
         result.add_random_edges(rng, m, max_simple_edges(n), false, |u, v| if position[u] < position[v] { (u, v) } else { (v, u) });
@@ -147,7 +148,7 @@ impl Graph {
         // as guessing the last few takes unboundedly long.
         if m as u64 * 2 <= capacity {
             while self.num_edges() < m {
-                let (u, v) = (rng.random_range(0..n), rng.random_range(0..n));
+                let (u, v) = (rng.range(0..n), rng.range(0..n));
                 if u != v {
                     let (from, to) = orient(u, v);
                     self.add_edge(from, to);
@@ -176,7 +177,7 @@ impl Graph {
     /// Joins each node of a shuffled order to the one `parent` picks from `(rng, order, position)`.
     fn new_shuffled_tree<F: FnMut(&mut Rng, &[usize], usize) -> usize>(rng: &mut Rng, n: usize, mut parent: F) -> Self {
         assert!(n >= 1, "a tree needs at least one node, got {n}");
-        let mut result = Self::new_empty(rng, n);
+        let mut result = Self::empty(rng, n);
         result.format = GraphFormat::Tree;
         let nodes = rng.shuffled(0..n);
         for i in 1..n {
@@ -187,42 +188,42 @@ impl Graph {
     }
 
     #[must_use]
-    pub fn new_random_path(rng: &mut Rng, n: usize) -> Self {
+    pub fn random_path(rng: &mut Rng, n: usize) -> Self {
         Self::new_shuffled_tree(rng, n, |_rng, nodes, i| nodes[i - 1])
     }
 
     /// Each node joined to a random earlier one: about `ln n` deep.
     #[must_use]
-    pub fn new_random_tree(rng: &mut Rng, n: usize) -> Self {
-        Self::new_shuffled_tree(rng, n, |rng, nodes, i| nodes[rng.random_range(0..i)])
+    pub fn random_tree(rng: &mut Rng, n: usize) -> Self {
+        Self::new_shuffled_tree(rng, n, |rng, nodes, i| nodes[rng.range(0..i)])
     }
 
     /// About `n / 2` deep.
     #[must_use]
-    pub fn new_random_deep_tree(rng: &mut Rng, n: usize) -> Self {
+    pub fn random_deep_tree(rng: &mut Rng, n: usize) -> Self {
         // Half the nodes extend one chain.
         let mut chain_end = None;
-        Self::new_shuffled_tree(rng, n, |rng, nodes, i| {
-            if rng.random_bool(0.5) {
-                chain_end.replace(nodes[i]).unwrap_or(nodes[0])
-            } else {
-                nodes[rng.random_range(0..i)]
-            }
-        })
+        Self::new_shuffled_tree(
+            rng,
+            n,
+            |rng, nodes, i| {
+                if rng.bool(0.5) { chain_end.replace(nodes[i]).unwrap_or(nodes[0]) } else { nodes[rng.range(0..i)] }
+            },
+        )
     }
 
     /// Uniform among all labelled trees: about `sqrt(n)` deep.
     #[must_use]
-    pub fn new_random_uniform_tree(rng: &mut Rng, n: usize) -> Self {
+    pub fn random_uniform_tree(rng: &mut Rng, n: usize) -> Self {
         assert!(n >= 1, "a tree needs at least one node, got {n}");
-        let mut result = Self::new_empty(rng, n);
+        let mut result = Self::empty(rng, n);
         result.format = GraphFormat::Tree;
         if n == 1 {
             return result;
         }
 
         // Every sequence of n - 2 nodes is the Prüfer code of exactly one tree.
-        let code: Vec<usize> = rng.random_vec(n - 2, 0..n);
+        let code: Vec<usize> = rng.vec(n - 2, 0..n);
         let mut degree = vec![1; n];
         for &node in &code {
             degree[node] += 1;
@@ -253,38 +254,38 @@ impl Graph {
     }
 
     #[must_use]
-    pub fn new_star(rng: &mut Rng, n: usize) -> Self {
+    pub fn star(rng: &mut Rng, n: usize) -> Self {
         Self::new_shuffled_tree(rng, n, |_rng, nodes, _i| nodes[0])
     }
 
     /// A path of `spine` nodes, with every other node joined to one of them.
     #[must_use]
-    pub fn new_caterpillar(rng: &mut Rng, n: usize, spine: usize) -> Self {
+    pub fn caterpillar(rng: &mut Rng, n: usize, spine: usize) -> Self {
         assert!((1..=n).contains(&spine), "the spine of a caterpillar with {n} nodes cannot have {spine}");
-        Self::new_shuffled_tree(rng, n, |rng, nodes, i| if i < spine { nodes[i - 1] } else { nodes[rng.random_range(0..spine)] })
+        Self::new_shuffled_tree(rng, n, |rng, nodes, i| if i < spine { nodes[i - 1] } else { nodes[rng.range(0..spine)] })
     }
 
     /// Complete, with randomly numbered nodes.
     #[must_use]
-    pub fn new_binary_tree(rng: &mut Rng, n: usize) -> Self {
+    pub fn binary_tree(rng: &mut Rng, n: usize) -> Self {
         Self::new_shuffled_tree(rng, n, |_rng, nodes, i| nodes[(i - 1) / 2])
     }
 
     #[must_use]
-    pub fn new_random_forest(rng: &mut Rng, n: usize, trees: usize) -> Self {
+    pub fn random_forest(rng: &mut Rng, n: usize, trees: usize) -> Self {
         assert!((1..=n).contains(&trees), "a forest with {n} nodes cannot have {trees} trees");
-        let mut result = Self::new_empty(rng, n);
+        let mut result = Self::empty(rng, n);
         let nodes = rng.shuffled(0..n);
         for i in trees..n {
-            result.add_edge(nodes[i], nodes[rng.random_range(0..i)]);
+            result.add_edge(nodes[i], nodes[rng.range(0..i)]);
         }
         result
     }
 
     #[must_use]
-    pub fn new_cycle(rng: &mut Rng, n: usize) -> Self {
+    pub fn cycle(rng: &mut Rng, n: usize) -> Self {
         assert!(n >= 3, "a cycle needs at least three nodes, got {n}");
-        let mut result = Self::new_empty(rng, n);
+        let mut result = Self::empty(rng, n);
         let nodes = rng.shuffled(0..n);
         for i in 0..n {
             result.add_edge(nodes[i], nodes[(i + 1) % n]);
@@ -294,8 +295,8 @@ impl Graph {
 
     /// Node `r * columns + c` is in row `r` and column `c`.
     #[must_use]
-    pub fn new_grid(rng: &mut Rng, rows: usize, columns: usize) -> Self {
-        let mut result = Self::new_empty(rng, rows * columns);
+    pub fn grid(rng: &mut Rng, rows: usize, columns: usize) -> Self {
+        let mut result = Self::empty(rng, rows * columns);
         for row in 0..rows {
             for column in 0..columns {
                 let node = row * columns + column;
@@ -312,20 +313,20 @@ impl Graph {
 
     /// `max(m, n - 1)` edges.
     #[must_use]
-    pub fn new_random_connected(rng: &mut Rng, n: usize, m: usize) -> Self {
+    pub fn random_connected(rng: &mut Rng, n: usize, m: usize) -> Self {
         assert_edges_fit(n, m, max_simple_edges(n), "graph");
-        let mut result = Self::new_random_tree(rng, n);
+        let mut result = Self::random_tree(rng, n);
         result.format = GraphFormat::EdgeList;
         result.add_random_edges(rng, m, max_simple_edges(n), false, |u, v| (u, v));
         result
     }
 
     #[must_use]
-    pub fn new_random_bipartite(rng: &mut Rng, n: usize, m: usize) -> Self {
+    pub fn random_bipartite(rng: &mut Rng, n: usize, m: usize) -> Self {
         assert!(n >= 2, "a bipartite graph needs at least two nodes, got {n}");
         assert_edges_fit(n, m, max_bipartite_edges(n), "bipartite graph");
 
-        let mut result = Self::new_empty(rng, n);
+        let mut result = Self::empty(rng, n);
         let nodes = rng.shuffled(0..n);
 
         // The splits with room for `m` edges form an interval symmetric around n / 2.
@@ -333,13 +334,13 @@ impl Graph {
         while smallest_side as u64 * ((n - smallest_side) as u64) < m as u64 {
             smallest_side += 1;
         }
-        let size1 = rng.random_range(smallest_side..=n - smallest_side);
+        let size1 = rng.range(smallest_side..=n - smallest_side);
 
         // As in `add_random_edges`.
         if m as u64 * 2 <= size1 as u64 * (n - size1) as u64 {
             while result.num_edges() < m {
-                let u = nodes[rng.random_range(0..size1)];
-                let v = nodes[rng.random_range(size1..n)];
+                let u = nodes[rng.range(0..size1)];
+                let v = nodes[rng.range(size1..n)];
                 result.add_edge(u, v);
             }
             return result;
@@ -366,7 +367,7 @@ impl Graph {
     /// Written after each edge. Edges added afterwards have none.
     #[must_use]
     pub fn with_random_weights<R: RangeBounds<i64> + Clone>(self, rng: &mut Rng, range: R) -> Self {
-        let weights = rng.random_vec(self.edges.len(), range);
+        let weights = rng.vec(self.edges.len(), range);
         self.with_weights(weights)
     }
 
@@ -580,7 +581,7 @@ impl ToOutput for Graph {
         rng.shuffle(&mut order);
         for edge in order {
             let (u, v) = self.edges[edge];
-            let (first, second) = if self.directed || rng.random_bool(0.5) { (u, v) } else { (v, u) };
+            let (first, second) = if self.directed || rng.bool(0.5) { (u, v) } else { (v, u) };
             let (first, second) = (first + first_label, second + first_label);
             match &self.weights {
                 Some(weights) => (first, second, weights[edge]).write_output(out),

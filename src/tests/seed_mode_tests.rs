@@ -1,6 +1,6 @@
 use crate::report::Mismatch;
-use crate::tests::{DOUBLE, mismatches, test_files};
-use crate::{Error, Mode, PartialSolution, Subtask, Task};
+use crate::tests::{DOUBLE, in_mode, mismatches, test_files};
+use crate::{Error, Mode, PartialSolution, RunOptions, Subtask, Task};
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -16,9 +16,9 @@ const NUM_TESTS: usize = 7;
 /// [`PARTIAL`] passes the first subtask and fails every test of the second.
 fn build_task(path: &Path) -> Task<String> {
     Task::new("Doubler", path)
-        .with_solution(DOUBLE)
-        .with_subtask(Subtask::new(30, "n = 1").with_test(1, |_rng| "1\n".to_owned()))
-        .with_subtask(Subtask::new(70, "n <= 1000000000").with_test(6, |rng| format!("{}\n", rng.random_range(2..=1_000_000_000))))
+        .solution(DOUBLE)
+        .subtask(Subtask::new(30, "n = 1").test(1, |_rng| "1\n".to_owned()))
+        .subtask(Subtask::new(70, "n <= 1000000000").test(6, |rng| format!("{}\n", rng.range(2..=1_000_000_000))))
 }
 
 fn num_tests(path: &Path) -> usize {
@@ -49,7 +49,7 @@ fn serve(path: &Path, requests: &str) -> String {
 #[test]
 fn files_mode_writes_the_tests_themselves() {
     let dir = TempDir::new().unwrap();
-    build_task(dir.path()).run_report(Mode::Files).into_result().unwrap();
+    build_task(dir.path()).run_report(RunOptions::default()).into_result().unwrap();
 
     assert_eq!(num_tests(dir.path()), NUM_TESTS);
     assert!(dir.path().join("tests.zip").exists());
@@ -62,7 +62,7 @@ fn files_mode_writes_the_tests_themselves() {
 #[test]
 fn seed_mode_writes_the_same_test_set_as_stubs() {
     let dir = TempDir::new().unwrap();
-    build_task(dir.path()).run_report(Mode::Seeds).into_result().unwrap();
+    build_task(dir.path()).run_report(in_mode(Mode::Seeds)).into_result().unwrap();
 
     assert_eq!(num_tests(dir.path()), NUM_TESTS);
     assert!(dir.path().join("tests.zip").exists(), "stubs are archived like any other test set");
@@ -79,8 +79,8 @@ fn seed_mode_writes_the_same_test_set_as_stubs() {
 fn a_stub_rebuilds_the_file_a_normal_run_wrote() {
     let files_dir = TempDir::new().unwrap();
     let seeds_dir = TempDir::new().unwrap();
-    build_task(files_dir.path()).run_report(Mode::Files).into_result().unwrap();
-    build_task(seeds_dir.path()).run_report(Mode::Seeds).into_result().unwrap();
+    build_task(files_dir.path()).run_report(RunOptions::default()).into_result().unwrap();
+    build_task(seeds_dir.path()).run_report(in_mode(Mode::Seeds)).into_result().unwrap();
 
     let written = test_files(files_dir.path());
     let stubs = test_files(seeds_dir.path());
@@ -95,14 +95,14 @@ fn a_stub_rebuilds_the_file_a_normal_run_wrote() {
 /// A test whose whitespace any normalisation would change.
 fn whitespace_task(path: &Path, trim: bool) -> Task<String> {
     Task::new("Whitespace", path)
-        .with_normalised_whitespace(trim)
-        .with_solution(
+        .normalised_whitespace(trim)
+        .solution(
             "
             #include <iostream>
             int main() { int n; std::cin >> n; std::cout << n; }
         ",
         )
-        .with_subtask(Subtask::new(100, "one test").with_test(1, |_rng| "  3 \t\n\n\n 1   2     3".to_owned()))
+        .subtask(Subtask::new(100, "one test").test(1, |_rng| "  3 \t\n\n\n 1   2     3".to_owned()))
 }
 
 #[test]
@@ -111,8 +111,8 @@ fn whitespace_survives_being_rebuilt() {
     let files_dir = TempDir::new().unwrap();
     let seeds_dir = TempDir::new().unwrap();
 
-    whitespace_task(files_dir.path(), false).run_report(Mode::Files).into_result().unwrap();
-    whitespace_task(seeds_dir.path(), false).run_report(Mode::Seeds).into_result().unwrap();
+    whitespace_task(files_dir.path(), false).run_report(RunOptions::default()).into_result().unwrap();
+    whitespace_task(seeds_dir.path(), false).run_report(in_mode(Mode::Seeds)).into_result().unwrap();
     assert_eq!(input_file(files_dir.path(), "test"), awkward, "the file itself should hold the untouched input");
 
     let stub = input_file(seeds_dir.path(), "test");
@@ -126,7 +126,7 @@ fn whitespace_survives_being_rebuilt() {
 #[test]
 fn a_changed_whitespace_setting_is_refused() {
     let dir = TempDir::new().unwrap();
-    whitespace_task(dir.path(), false).run_report(Mode::Seeds).into_result().unwrap();
+    whitespace_task(dir.path(), false).run_report(in_mode(Mode::Seeds)).into_result().unwrap();
     let stub = input_file(dir.path(), "test");
 
     let (result, written) = serve_raw(&whitespace_task(dir.path(), true), &stub);
@@ -139,7 +139,7 @@ fn a_changed_whitespace_setting_is_refused() {
 fn the_seed_decides_the_tests() {
     let run = |seed: u64| {
         let dir = TempDir::new().unwrap();
-        build_task(dir.path()).with_seed(seed).run_report(Mode::Seeds).into_result().unwrap();
+        build_task(dir.path()).seed(seed).run_report(in_mode(Mode::Seeds)).into_result().unwrap();
         test_files(dir.path())
     };
 
@@ -150,21 +150,33 @@ fn the_seed_decides_the_tests() {
 #[test]
 fn seed_mode_still_verifies_partial_solutions() {
     let dir = TempDir::new().unwrap();
-    let task = build_task(dir.path()).with_partial_solution(PartialSolution::new("always 2", PARTIAL).passes(&[0, 1]));
+    let task = build_task(dir.path()).partial_solution(PartialSolution::new("always 2", PARTIAL).passes(&[0, 1]));
 
-    let mismatches = mismatches(task.run_report(Mode::Seeds));
+    let mismatches = mismatches(task.run_report(in_mode(Mode::Seeds)));
     assert!(matches!(mismatches.as_slice(), [Mismatch::Fails { subtask: 1, .. }]), "got {mismatches:?}");
     assert!(test_files(dir.path()).is_empty(), "a failed run should not leave tests behind");
     assert!(!dir.path().join("tests.zip").exists(), "a failed run should not leave an archive behind");
 }
 
 #[test]
+fn a_failed_run_removes_what_the_last_one_wrote() {
+    let dir = TempDir::new().unwrap();
+    build_task(dir.path()).run_report(RunOptions::default()).into_result().unwrap();
+    assert!(dir.path().join("tests.zip").exists());
+
+    let wrong = PartialSolution::new("always 2", PARTIAL).passes(&[0, 1]);
+    mismatches(build_task(dir.path()).partial_solution(wrong).run_report(RunOptions::default()));
+    assert_eq!(test_files(dir.path()), []);
+    assert!(!dir.path().join("tests.zip").exists(), "the archive of the last run is still there");
+}
+
+#[test]
 fn a_partial_solution_the_initial_tests_already_break_costs_no_extra_tests() {
     let dir = TempDir::new().unwrap();
     build_task(dir.path())
-        .with_partial_solution(PartialSolution::new("always 2", PARTIAL).passes(&[0]))
-        .with_min_failures(2)
-        .run_report(Mode::Seeds)
+        .partial_solution(PartialSolution::new("always 2", PARTIAL).passes(&[0]))
+        .min_failures(2)
+        .run_report(in_mode(Mode::Seeds))
         .into_result()
         .unwrap();
 
@@ -174,7 +186,7 @@ fn a_partial_solution_the_initial_tests_already_break_costs_no_extra_tests() {
 #[test]
 fn a_stub_written_by_hand_is_served() {
     let dir = TempDir::new().unwrap();
-    build_task(dir.path()).run_report(Mode::Seeds).into_result().unwrap();
+    build_task(dir.path()).run_report(in_mode(Mode::Seeds)).into_result().unwrap();
 
     // That generator ignores its seed and always gives n = 1.
     assert_eq!(serve(dir.path(), r#"{"subtask":0,"generator":0,"seed":"1234","part":"input"}"#), "1\n");
@@ -200,7 +212,7 @@ fn serving_inputs_compiles_nothing() {
 #[test]
 fn a_stub_that_cannot_be_answered_ends_the_session() {
     let dir = TempDir::new().unwrap();
-    build_task(dir.path()).run_report(Mode::Seeds).into_result().unwrap();
+    build_task(dir.path()).run_report(in_mode(Mode::Seeds)).into_result().unwrap();
 
     for bad in [
         "not a stub at all",
@@ -225,18 +237,18 @@ fn a_stub_that_cannot_be_answered_ends_the_session() {
 #[test]
 fn a_changed_generator_is_detected() {
     let dir = TempDir::new().unwrap();
-    build_task(dir.path()).run_report(Mode::Seeds).into_result().unwrap();
+    build_task(dir.path()).run_report(in_mode(Mode::Seeds)).into_result().unwrap();
     let stub = input_file(dir.path(), "test.02");
 
     let changed = Task::new("Doubler", dir.path())
-        .with_solution(DOUBLE)
-        .with_subtask(Subtask::new(30, "n = 1").with_test(1, |_rng| "1\n".to_owned()))
-        .with_subtask(Subtask::new(70, "n <= 1000000000").with_test(6, |_rng| "777\n".to_owned()));
+        .solution(DOUBLE)
+        .subtask(Subtask::new(30, "n = 1").test(1, |_rng| "1\n".to_owned()))
+        .subtask(Subtask::new(70, "n <= 1000000000").test(6, |_rng| "777\n".to_owned()));
 
     let (result, written) = serve_raw(&changed, &stub);
     let err = result.unwrap_err();
     assert!(matches!(err, Error::StubMismatch { .. }), "got {err}");
-    assert!(err.to_string().contains("no longer produces"), "{err}");
+    assert!(err.to_string().contains("generator 1 of subtask 2 no longer produces"), "{err}");
     assert!(written.is_empty(), "a test that does not match its stub must not reach the caller");
 }
 
@@ -247,14 +259,14 @@ fn unfaithful_task(path: &Path) -> Task<String> {
 
     let counter = Arc::new(AtomicI64::new(1));
     Task::new("Unfaithful", path)
-        .with_solution(DOUBLE)
-        .with_subtask(Subtask::new(100, "counted").with_test(3, move |_rng| format!("{}\n", counter.fetch_add(1, Ordering::SeqCst))))
+        .solution(DOUBLE)
+        .subtask(Subtask::new(100, "counted").test(3, move |_rng| format!("{}\n", counter.fetch_add(1, Ordering::SeqCst))))
 }
 
 #[test]
 fn seed_mode_catches_a_generator_that_is_not_reproducible() {
     let dir = TempDir::new().unwrap();
-    let err = unfaithful_task(dir.path()).run_report(Mode::Seeds).into_result().unwrap_err();
+    let err = unfaithful_task(dir.path()).run_report(in_mode(Mode::Seeds)).into_result().unwrap_err();
 
     let Error::GeneratorNotReproducible {
         subtask,
@@ -268,7 +280,7 @@ fn seed_mode_catches_a_generator_that_is_not_reproducible() {
     };
     assert_eq!(*subtask, 0);
     assert_eq!(*generator, 0);
-    assert_eq!(*attempts, crate::task::DEFAULT_REPRODUCIBILITY_CHECKS);
+    assert_eq!(*attempts, crate::options::DEFAULT_REPRODUCIBILITY_CHECKS);
     assert!(details.contains("differ"), "{details}");
     let message = err.to_string();
     for part in ["not reproducible", "Rng it is given", "seed 0x"] {
@@ -278,23 +290,30 @@ fn seed_mode_catches_a_generator_that_is_not_reproducible() {
     assert!(test_files(dir.path()).is_empty(), "nothing should be written for tests that cannot be rebuilt");
 }
 
+fn checking(mode: Mode, times: usize) -> RunOptions {
+    RunOptions {
+        reproducibility_checks: Some(times),
+        ..in_mode(mode)
+    }
+}
+
 #[test]
 fn the_check_follows_its_setting() {
     let dir = TempDir::new().unwrap();
-    unfaithful_task(dir.path()).run_report(Mode::Files).into_result().unwrap();
+    unfaithful_task(dir.path()).run_report(RunOptions::default()).into_result().unwrap();
     assert_eq!(num_tests(dir.path()), 3, "files mode does not check by default");
 
-    let err = unfaithful_task(dir.path()).with_reproducibility_checks(4).run_report(Mode::Files).into_result().unwrap_err();
+    let err = unfaithful_task(dir.path()).run_report(checking(Mode::Files, 4)).into_result().unwrap_err();
     assert!(matches!(err, Error::GeneratorNotReproducible { attempts: 4, .. }), "got {err}");
 
-    unfaithful_task(dir.path()).with_reproducibility_checks(0).run_report(Mode::Seeds).into_result().unwrap();
+    unfaithful_task(dir.path()).run_report(checking(Mode::Seeds, 0)).into_result().unwrap();
     assert_eq!(num_tests(dir.path()), 3, "the check can be turned off");
 }
 
 #[test]
 fn a_faithful_generator_passes_the_check() {
     let dir = TempDir::new().unwrap();
-    build_task(dir.path()).with_reproducibility_checks(50).run_report(Mode::Seeds).into_result().unwrap();
+    build_task(dir.path()).run_report(checking(Mode::Seeds, 50)).into_result().unwrap();
 
     assert_eq!(num_tests(dir.path()), NUM_TESTS);
 }
@@ -309,15 +328,12 @@ fn the_check_rebuilds_every_kept_test_the_requested_number_of_times() {
     let counted = Arc::clone(&calls);
 
     // Uses its rng, but counts the calls.
-    let task = Task::new("Counted", dir.path())
-        .with_solution(DOUBLE)
-        .with_reproducibility_checks(7)
-        .with_subtask(Subtask::new(100, "counted").with_test(4, move |rng| {
-            counted.fetch_add(1, Ordering::SeqCst);
-            format!("{}\n", rng.random_range(1..=1_000_000_000))
-        }));
+    let task = Task::new("Counted", dir.path()).solution(DOUBLE).subtask(Subtask::new(100, "counted").test(4, move |rng| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        format!("{}\n", rng.range(1..=1_000_000_000))
+    }));
 
-    task.run_report(Mode::Seeds).into_result().unwrap();
+    task.run_report(checking(Mode::Seeds, 7)).into_result().unwrap();
 
     // Four to generate, then seven rebuilds of each.
     assert_eq!(calls.load(Ordering::SeqCst), 4 + 4 * 7);

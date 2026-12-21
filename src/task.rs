@@ -1,27 +1,25 @@
 use crate::logger_format::logger_format;
-use crate::mode::{CliOptions, Mode, SeedChoice, USAGE};
+use crate::options::{CliOptions, Mode, RunOptions, USAGE};
 use crate::partial_solution::PartialSolution;
 use crate::report::Report;
 use crate::subtask::Subtask;
 use crate::to_output::ToOutput;
 use crate::{Error, Result};
-use console::style;
 use cpprunner::{Check, Limits, Runner};
 use indicatif::MultiProgress;
 use indicatif_log_bridge::LogWrapper;
-use log::{error, info};
+use log::info;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Once;
 
 pub const DEFAULT_SEED: u64 = 0x455A_4350_5345_4544;
-pub const DEFAULT_REPRODUCIBILITY_CHECKS: usize = 10;
-pub const MAX_DEFAULT_JOBS: usize = 4;
 
 static LOGGER_INIT: Once = Once::new();
 
-type FileNamer = Box<dyn Fn(TestId) -> String>;
+/// The names of a test's input and output file.
+type FileNamer = Box<dyn Fn(TestId) -> (String, String)>;
 
 /// Where a test stands, for naming its files. Everything counts from zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,63 +33,50 @@ pub struct TestId {
 
 pub struct Task<T: ToOutput> {
     pub(crate) name: String,
-    pub(crate) problem_path: PathBuf,
-    pub(crate) tests_path: PathBuf,
-    pub(crate) tests_archive_path: PathBuf,
-    pub(crate) build_folder_path: PathBuf,
-    pub(crate) limits: Limits,
-    pub(crate) seed: SeedChoice,
-    /// `None` leaves it to the mode.
-    pub(crate) reproducibility_checks: Option<usize>,
-    pub(crate) input_file_name: FileNamer,
-    pub(crate) output_file_name: FileNamer,
-    pub(crate) subtasks: Vec<Subtask<T>>,
+    pub(crate) path: PathBuf,
     pub(crate) solution_source: String,
-    pub(crate) solutions: Vec<PartialSolution>,
-    pub(crate) min_failures_per_solution: usize,
-    pub(crate) max_tries: usize,
+    pub(crate) partial_solutions: Vec<PartialSolution>,
     pub(crate) checker: Check,
+    pub(crate) subtasks: Vec<Subtask<T>>,
+    pub(crate) limits: Limits,
+    pub(crate) seed: u64,
+    pub(crate) min_failures: usize,
+    pub(crate) max_tries: usize,
     pub(crate) trim_whitespace: bool,
-    pub(crate) fail_fast: bool,
-    pub(crate) outcome_cache: bool,
-    pub(crate) timing_retries: usize,
-    pub(crate) jobs: Option<usize>,
+    pub(crate) file_names: FileNamer,
+    /// Set when a run starts.
+    pub(crate) options: RunOptions,
     pub(crate) logger: MultiProgress,
 }
 
 impl<T: ToOutput> Task<T> {
-    /// The tests, the archive and the build folder go under `path`.
+    /// The tests, the archive, the results and the build folder go under `path`.
     #[must_use]
     pub fn new<P: Into<PathBuf>>(name: &str, path: P) -> Self {
-        let path = path.into();
         Self {
             name: name.to_owned(),
-            tests_path: path.join("tests"),
-            tests_archive_path: path.join("tests.zip"),
-            build_folder_path: path.join("build"),
-            limits: Limits::new().with_time_ms(5000),
-            seed: SeedChoice::Fixed(DEFAULT_SEED),
-            reproducibility_checks: None,
-            input_file_name: Box::new(|id| format!("test.{:02}.{:03}.in", id.subtask + 1, id.index + 1)),
-            output_file_name: Box::new(|id| format!("test.{:02}.{:03}.out", id.subtask + 1, id.index + 1)),
-            subtasks: Vec::new(),
+            path: path.into(),
             solution_source: String::new(),
-            solutions: Vec::new(),
-            min_failures_per_solution: 5,
-            max_tries: 100,
+            partial_solutions: Vec::new(),
             checker: Check::Tokens,
+            subtasks: Vec::new(),
+            limits: Limits::new().with_time_ms(5000),
+            seed: DEFAULT_SEED,
+            min_failures: 5,
+            max_tries: 100,
             trim_whitespace: true,
-            fail_fast: false,
-            outcome_cache: true,
-            timing_retries: 0,
-            jobs: None,
+            file_names: Box::new(|id| {
+                let name = format!("test.{:02}.{:03}", id.subtask + 1, id.index + 1);
+                (format!("{name}.in"), format!("{name}.out"))
+            }),
+            options: RunOptions::default(),
             logger: MultiProgress::new(),
-            problem_path: path,
         }
     }
 
+    /// The source of the official C++ solution.
     #[must_use]
-    pub fn with_solution<S: Into<String>>(mut self, source: S) -> Self {
+    pub fn solution<S: Into<String>>(mut self, source: S) -> Self {
         assert_eq!(self.solution_source, "", "the official solution was set twice");
         self.solution_source = source.into();
         self
@@ -101,13 +86,13 @@ impl<T: ToOutput> Task<T> {
     /// accepts by exiting with 0 and rejects with 1 or 2, as testlib checkers do; any other ending is
     /// an error. Without one, whitespace-separated tokens are compared.
     #[must_use]
-    pub fn with_checker<S: Into<String>>(mut self, source: S) -> Self {
+    pub fn checker<S: Into<String>>(mut self, source: S) -> Self {
         self.checker = Check::Program(source.into());
         self
     }
 
     #[must_use]
-    pub fn with_subtask(mut self, subtask: Subtask<T>) -> Self {
+    pub fn subtask(mut self, subtask: Subtask<T>) -> Self {
         self.subtasks.push(subtask);
         self
     }
@@ -116,170 +101,90 @@ impl<T: ToOutput> Task<T> {
     /// holds one and one space otherwise, and the text ends in a newline. Stubs are served with the
     /// setting they were written with.
     #[must_use]
-    pub const fn with_normalised_whitespace(mut self, normalise: bool) -> Self {
+    pub const fn normalised_whitespace(mut self, normalise: bool) -> Self {
         self.trim_whitespace = normalise;
         self
     }
 
     /// A solution that has to pass exactly the subtasks it declares and fail the others.
     #[must_use]
-    pub fn with_partial_solution(mut self, solution: PartialSolution) -> Self {
-        self.solutions.push(solution);
+    pub fn partial_solution(mut self, solution: PartialSolution) -> Self {
+        self.partial_solutions.push(solution);
         self
     }
 
     /// How many tests of a subtask each partial solution meant to fail it has to fail (5). Zero turns
     /// the hunt off.
     #[must_use]
-    pub const fn with_min_failures(mut self, n: usize) -> Self {
-        self.min_failures_per_solution = n;
+    pub const fn min_failures(mut self, n: usize) -> Self {
+        self.min_failures = n;
         self
     }
 
     /// How many candidates in a row may break nothing before the hunt gives up (100).
     #[must_use]
-    pub const fn with_max_tries(mut self, n: usize) -> Self {
+    pub const fn max_tries(mut self, n: usize) -> Self {
         self.max_tries = n;
-        self
-    }
-
-    #[must_use]
-    pub fn with_build_dir<P: Into<PathBuf>>(mut self, path: P) -> Self {
-        self.build_folder_path = path.into();
-        self
-    }
-
-    /// Emptied by every run.
-    #[must_use]
-    pub fn with_tests_dir<P: Into<PathBuf>>(mut self, path: P) -> Self {
-        self.tests_path = path.into();
-        self
-    }
-
-    #[must_use]
-    pub fn with_archive_path<P: Into<PathBuf>>(mut self, path: P) -> Self {
-        self.tests_archive_path = path.into();
         self
     }
 
     /// Milliseconds of CPU time (5000).
     #[must_use]
-    pub const fn with_time_limit(mut self, ms: u64) -> Self {
+    pub const fn time_limit(mut self, ms: u64) -> Self {
         self.limits.time_ms = ms;
         self
     }
 
     /// Megabytes of peak memory: resident on Linux and macOS, committed on Windows. None by default.
     #[must_use]
-    pub const fn with_memory_limit(mut self, mb: u64) -> Self {
+    pub const fn memory_limit(mut self, mb: u64) -> Self {
         self.limits = self.limits.with_memory_mb(mb);
         self
     }
 
-    /// Names have to be distinct.
+    /// Names each test's input and output file. The names have to be distinct.
     #[must_use]
-    pub fn with_input_file_name<F: Fn(TestId) -> String + 'static>(mut self, f: F) -> Self {
-        self.input_file_name = Box::new(f);
+    pub fn file_names<F: Fn(TestId) -> (String, String) + 'static>(mut self, names: F) -> Self {
+        self.file_names = Box::new(names);
         self
     }
 
+    /// The master seed, which [`RunOptions::seed`] and `--seed` override.
     #[must_use]
-    pub fn with_output_file_name<F: Fn(TestId) -> String + 'static>(mut self, f: F) -> Self {
-        self.output_file_name = Box::new(f);
+    pub const fn seed(mut self, seed: u64) -> Self {
+        self.seed = seed;
         self
     }
 
-    /// The master seed. `--seed` overrides it.
-    #[must_use]
-    pub const fn with_seed(mut self, seed: u64) -> Self {
-        self.seed = SeedChoice::Fixed(seed);
-        self
+    pub(crate) fn tests_dir(&self) -> PathBuf {
+        self.path.join("tests")
     }
 
-    /// A new master seed every run, written to `results.txt`.
-    #[must_use]
-    pub const fn with_random_seed(mut self) -> Self {
-        self.seed = SeedChoice::Random;
-        self
+    pub(crate) fn archive_file(&self) -> PathBuf {
+        self.path.join("tests.zip")
     }
 
-    /// How many times each kept test is rebuilt from its seed and compared: by default 10 in seed mode
-    /// and none otherwise.
-    #[must_use]
-    pub const fn with_reproducibility_checks(mut self, times: usize) -> Self {
-        self.reproducibility_checks = Some(times);
-        self
-    }
-
-    pub(crate) const fn reproducibility_checks(&self, mode: Mode) -> usize {
-        match self.reproducibility_checks {
-            Some(times) => times,
-            None if matches!(mode, Mode::Seeds) => DEFAULT_REPRODUCIBILITY_CHECKS,
-            None => 0,
-        }
-    }
-
-    /// In the final run, stop a partial solution on a subtask it is meant to fail at its first failed
-    /// test there; the rest are reported as skipped. `--fail-fast` turns it on.
-    #[must_use]
-    pub const fn with_fail_fast(mut self, fail_fast: bool) -> Self {
-        self.fail_fast = fail_fast;
-        self
-    }
-
-    /// On by default: keep the outcomes of the solutions' runs in the build folder and reuse them, so
-    /// that a run is not repeated while the program, the input, the official output, the checker and
-    /// the limits stay the same. `--no-cache` turns it off.
-    #[must_use]
-    pub const fn with_cache(mut self, cache: bool) -> Self {
-        self.outcome_cache = cache;
-        self
-    }
-
-    /// A solution that timed out or took over half the time limit on a test runs on it `times` more
-    /// times, and the best of the runs counts and is cached (none by default).
-    #[must_use]
-    pub const fn with_timing_retries(mut self, times: usize) -> Self {
-        self.timing_retries = times;
-        self
-    }
-
-    /// How many solutions run at once: by default one per CPU core, at most 4, as solutions competing
-    /// for the machine get less reliable verdicts. The tests do not depend on it. `--jobs` overrides it.
-    #[must_use]
-    pub const fn with_jobs(mut self, jobs: usize) -> Self {
-        assert!(jobs > 0, "at least one solution has to run at a time");
-        self.jobs = Some(jobs);
-        self
-    }
-
-    /// How many solutions run at once.
-    pub(crate) fn workers(&self) -> usize {
-        self.jobs
-            .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get).min(MAX_DEFAULT_JOBS))
+    pub(crate) fn results_file(&self) -> PathBuf {
+        self.path.join("results.txt")
     }
 
     pub(crate) fn runner(&self) -> Result<Runner> {
-        let runner = Runner::new(&self.build_folder_path).map_err(Error::from_runner)?;
-        runner.set_workers(self.workers());
-        runner.set_result_cache(self.outcome_cache);
-        runner.set_timing_retries(self.timing_retries);
+        let runner = Runner::new(&self.path.join("build")).map_err(Error::from_runner)?;
+        runner.set_workers(self.options.workers());
+        runner.set_result_cache(self.options.cache);
+        runner.set_timing_retries(self.options.timing_retries);
         Ok(runner)
     }
 
-    /// Runs in the mode the command line gives (`--help` lists it).
-    pub fn run(mut self) -> Result<()> {
-        // Before the logger exists.
-        let options = CliOptions::from_env().inspect_err(|err| eprintln!("{err}\n\n{USAGE}"))?;
+    /// Runs with the options the command line gives (`--help` lists them).
+    pub fn run(self) -> Result<()> {
+        // The error itself is the caller's to print, as `main` does with the one it returns.
+        let options = CliOptions::from_env().inspect_err(|_| eprintln!("{USAGE}\n"))?;
         if options.help {
             println!("{USAGE}");
             return Ok(());
         }
-        self.jobs = options.jobs.or(self.jobs);
-        self.fail_fast |= options.fail_fast;
-        self.outcome_cache &= !options.no_cache;
-        let seed = options.seed.unwrap_or(self.seed);
-        let report = self.report_with(options.mode, seed);
+        let report = self.run_report(options.run);
         if options.json {
             println!("{}", report.to_json());
         }
@@ -289,39 +194,28 @@ impl<T: ToOutput> Task<T> {
     /// Ignores the command line and returns what the run found, its error included;
     /// [`Report::into_result`] gives the error alone.
     #[must_use]
-    pub fn run_report(self, mode: Mode) -> Report {
-        let seed = self.seed;
-        self.report_with(mode, seed)
-    }
+    pub fn run_report(mut self, options: RunOptions) -> Report {
+        assert_ne!(options.jobs, Some(0), "at least one solution has to run at a time");
+        self.options = options;
+        self.init_logger();
 
-    fn report_with(self, mode: Mode, seed: SeedChoice) -> Report {
         let mut report = Report::default();
-        report.error = self.run_with(mode, seed, &mut report).err();
+        let result = if self.options.mode == Mode::Serve {
+            self.serve()
+        } else {
+            self.create_tests(self.options.seed.unwrap_or(self.seed), &mut report)
+        };
+        report.error = result.err();
         report
     }
 
-    fn run_with(self, mode: Mode, seed: SeedChoice, report: &mut Report) -> Result<()> {
+    fn init_logger(&self) {
         LOGGER_INIT.call_once(|| {
             let logger = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format(logger_format).build();
             let level = logger.filter();
             LogWrapper::new(self.logger.clone(), logger).try_init().ok();
             log::set_max_level(level);
         });
-        let log_error = |err: &Error| error!("{}", style(err).red().bright());
-
-        if mode == Mode::Serve {
-            return self.serve().inspect_err(log_error);
-        }
-
-        let start_time = std::time::Instant::now();
-        self.create_tests(mode, seed.resolve(), report).inspect_err(log_error)?;
-        info!("Elapsed time: {}", style(format!("{:.2}s", start_time.elapsed().as_secs_f32())).bold());
-        self.logger.println(style("Success!").green().bright().bold().to_string()).ok();
-        Ok(())
-    }
-
-    pub(crate) fn results_file(&self) -> PathBuf {
-        self.problem_path.join("results.txt")
     }
 
     /// Logs `text` and appends it to the results file.
@@ -331,13 +225,5 @@ impl<T: ToOutput> Task<T> {
         writeln!(file, "{}", console::strip_ansi_codes(text)).map_err(Error::io(&path))?;
         info!("{text}");
         Ok(())
-    }
-
-    pub(crate) fn print_title(&self, text: &str) {
-        // Display width, for non-ASCII names.
-        let border_text = format!(" {}", "=".repeat(console::measure_text_width(text) + 6));
-        self.logger.println(&border_text).ok();
-        self.logger.println(format!(" || {} ||", style(text).bold())).ok();
-        self.logger.println(&border_text).ok();
     }
 }

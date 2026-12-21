@@ -1,25 +1,26 @@
-use crate::mode::{CliOptions, Mode, SeedChoice};
+use crate::RunOptions;
+use crate::options::{CliOptions, Mode};
 
 #[test]
 fn no_arguments_means_files_mode() {
     let options = CliOptions::parse::<[&str; 0], &str>([]).unwrap();
-    assert_eq!(options.mode, Mode::Files);
-    assert_eq!(options.seed, None);
+    assert_eq!(options.run, RunOptions::default());
+    assert_eq!(options.run.mode, Mode::Files);
     assert!(!options.help);
 }
 
 #[test]
 fn report_options_are_recognised() {
     let options = CliOptions::parse(["--no-cache", "--json"]).unwrap();
-    assert!(options.no_cache && options.json);
+    assert!(!options.run.cache && options.json);
     assert!(CliOptions::parse(["--keep-going"]).is_err(), "it always keeps going now");
 }
 
 #[test]
 fn modes_are_recognised() {
-    assert_eq!(CliOptions::parse(["--seeds"]).unwrap().mode, Mode::Seeds);
-    assert_eq!(CliOptions::parse(["--serve"]).unwrap().mode, Mode::Serve);
-    assert_eq!(CliOptions::parse(["--files"]).unwrap().mode, Mode::Files);
+    assert_eq!(CliOptions::parse(["--seeds"]).unwrap().run.mode, Mode::Seeds);
+    assert_eq!(CliOptions::parse(["--serve"]).unwrap().run.mode, Mode::Serve);
+    assert_eq!(CliOptions::parse(["--files"]).unwrap().run.mode, Mode::Files);
 }
 
 #[test]
@@ -30,16 +31,15 @@ fn two_different_modes_are_rejected() {
 
 #[test]
 fn the_same_mode_twice_is_fine() {
-    assert_eq!(CliOptions::parse(["--seeds", "--seeds"]).unwrap().mode, Mode::Seeds);
+    assert_eq!(CliOptions::parse(["--seeds", "--seeds"]).unwrap().run.mode, Mode::Seeds);
 }
 
 #[test]
 fn seeds_are_parsed_in_every_spelling() {
-    assert_eq!(CliOptions::parse(["--seed", "42"]).unwrap().seed, Some(SeedChoice::Fixed(42)));
-    assert_eq!(CliOptions::parse(["--seed=42"]).unwrap().seed, Some(SeedChoice::Fixed(42)));
-    assert_eq!(CliOptions::parse(["--seed", "0xff"]).unwrap().seed, Some(SeedChoice::Fixed(255)));
-    assert_eq!(CliOptions::parse(["--seed", "random"]).unwrap().seed, Some(SeedChoice::Random));
-    assert_eq!(CliOptions::parse(["--seed", "18446744073709551615"]).unwrap().seed, Some(SeedChoice::Fixed(u64::MAX)));
+    assert_eq!(CliOptions::parse(["--seed", "42"]).unwrap().run.seed, Some(42));
+    assert_eq!(CliOptions::parse(["--seed=42"]).unwrap().run.seed, Some(42));
+    assert_eq!(CliOptions::parse(["--seed", "0xff"]).unwrap().run.seed, Some(255));
+    assert_eq!(CliOptions::parse(["--seed", "18446744073709551615"]).unwrap().run.seed, Some(u64::MAX));
 }
 
 #[test]
@@ -57,9 +57,9 @@ fn unknown_arguments_are_rejected() {
 
 #[test]
 fn jobs_are_parsed_in_every_spelling() {
-    assert_eq!(CliOptions::parse::<[&str; 0], &str>([]).unwrap().jobs, None);
-    assert_eq!(CliOptions::parse(["--jobs", "3"]).unwrap().jobs, Some(3));
-    assert_eq!(CliOptions::parse(["--jobs=12"]).unwrap().jobs, Some(12));
+    assert_eq!(CliOptions::parse::<[&str; 0], &str>([]).unwrap().run.jobs, None);
+    assert_eq!(CliOptions::parse(["--jobs", "3"]).unwrap().run.jobs, Some(3));
+    assert_eq!(CliOptions::parse(["--jobs=12"]).unwrap().run.jobs, Some(12));
 }
 
 #[test]
@@ -72,8 +72,8 @@ fn a_bad_number_of_jobs_is_rejected() {
 
 #[test]
 fn fail_fast_is_recognised() {
-    assert!(!CliOptions::parse(["--seeds"]).unwrap().fail_fast);
-    assert!(CliOptions::parse(["--fail-fast", "--seeds"]).unwrap().fail_fast);
+    assert!(!CliOptions::parse(["--seeds"]).unwrap().run.fail_fast);
+    assert!(CliOptions::parse(["--fail-fast", "--seeds"]).unwrap().run.fail_fast);
 }
 
 #[test]
@@ -83,7 +83,8 @@ fn help_is_recognised() {
 }
 
 #[test]
-fn a_fixed_seed_resolves_to_itself() {
-    assert_eq!(SeedChoice::Fixed(7).resolve(), 7);
-    assert_ne!(SeedChoice::Random.resolve(), SeedChoice::Random.resolve());
+fn a_random_seed_is_a_new_one_every_time() {
+    let seed = || CliOptions::parse(["--seed", "random"]).unwrap().run.seed;
+    assert!(seed().is_some());
+    assert_ne!(seed(), seed());
 }

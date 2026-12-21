@@ -31,8 +31,6 @@ pub struct Subtask<T: ToOutput> {
     generators: Vec<Generator<T>>,
     /// How many tests each generator contributes up front.
     pub(crate) initial_counts: Vec<usize>,
-    /// Overrides the task's.
-    pub(crate) min_failures_per_solution: Option<usize>,
     pub(crate) stress_tests: usize,
     validator: Option<Validator<T>>,
 }
@@ -45,7 +43,6 @@ impl<T: ToOutput> Subtask<T> {
             points,
             generators: Vec::new(),
             initial_counts: Vec::new(),
-            min_failures_per_solution: None,
             stress_tests: 0,
             validator: None,
         }
@@ -54,31 +51,25 @@ impl<T: ToOutput> Subtask<T> {
     /// A generator that contributes `count` tests up front; with zero it only hunts for tests that
     /// break partial solutions. All of its randomness has to come from the `Rng`.
     #[must_use]
-    pub fn with_test<F: Fn(&mut Rng) -> T + Send + Sync + 'static>(mut self, count: usize, generator: F) -> Self {
+    pub fn test<F: Fn(&mut Rng) -> T + Send + Sync + 'static>(mut self, count: usize, generator: F) -> Self {
         self.generators.push(Box::new(generator));
         self.initial_counts.push(count);
         self
     }
 
+    /// One test, always the same.
     #[must_use]
-    pub fn with_fixed_test(self, test: T) -> Self
+    pub fn fixed_test(self, test: T) -> Self
     where
         T: Clone + Send + Sync + 'static,
     {
-        self.with_test(1, move |_rng| test.clone())
-    }
-
-    /// Overrides [`Task::with_min_failures`](crate::Task::with_min_failures).
-    #[must_use]
-    pub const fn with_min_failures(mut self, min_failures: usize) -> Self {
-        self.min_failures_per_solution = Some(min_failures);
-        self
+        self.test(1, move |_rng| test.clone())
     }
 
     /// First runs each generator `count` times through the solutions meant to pass and discards the
     /// tests, to catch generators that hang or break them.
     #[must_use]
-    pub const fn with_stress_tests(mut self, count: usize) -> Self {
+    pub const fn stress_tests(mut self, count: usize) -> Self {
         self.stress_tests = count;
         self
     }
@@ -89,7 +80,7 @@ impl<T: ToOutput> Subtask<T> {
 
     /// Is given every generated test and panics on one outside the constraints.
     #[must_use]
-    pub fn with_validator<F: Fn(&T) + Send + Sync + 'static>(mut self, validator: F) -> Self {
+    pub fn validator<F: Fn(&T) + Send + Sync + 'static>(mut self, validator: F) -> Self {
         self.validator = Some(Box::new(validator));
         self
     }
@@ -111,6 +102,6 @@ impl<T: ToOutput> Subtask<T> {
     }
 
     pub(crate) fn pick_generator(&self, rng: &mut Rng) -> Option<usize> {
-        (!self.generators.is_empty()).then(|| rng.random_range(0..self.generators.len()))
+        (!self.generators.is_empty()).then(|| rng.range(0..self.generators.len()))
     }
 }

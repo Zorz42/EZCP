@@ -2,7 +2,7 @@
 
 use crate::report::Mismatch;
 use crate::tests::{mismatches, test_task};
-use crate::{Mode, PartialSolution, Subtask};
+use crate::{PartialSolution, RunOptions, Subtask};
 
 const ECHO: &str = "#include <iostream>\nint main() { int n; std::cin >> n; std::cout << n << std::endl; }";
 
@@ -15,12 +15,12 @@ fn partial(wrong_when: &str) -> String {
 /// `wrong_when` holds, `min_failures` times each, and returns the test inputs.
 fn generated_inputs(wrong_when: [&str; 2], min_failures: usize) -> Vec<i32> {
     let (dir, task) = test_task();
-    task.with_solution(ECHO)
-        .with_subtask(Subtask::new(0, "").with_test(0, |rng| rng.random_range(0..50).to_string()))
-        .with_partial_solution(PartialSolution::new("first", partial(wrong_when[0])))
-        .with_partial_solution(PartialSolution::new("second", partial(wrong_when[1])))
-        .with_min_failures(min_failures)
-        .run_report(Mode::Files)
+    task.solution(ECHO)
+        .subtask(Subtask::new(0, "").test(0, |rng| rng.range(0..50).to_string()))
+        .partial_solution(PartialSolution::new("first", partial(wrong_when[0])))
+        .partial_solution(PartialSolution::new("second", partial(wrong_when[1])))
+        .min_failures(min_failures)
+        .run_report(RunOptions::default())
         .into_result()
         .unwrap();
 
@@ -55,13 +55,13 @@ fn disjoint_weak_spots_still_finish() {
 fn a_partial_solution_that_never_fails_is_reported_at_its_subtask() {
     let (_dir, task) = test_task();
     let report = task
-        .with_solution(ECHO)
-        .with_subtask(Subtask::new(0, "first").with_test(3, |rng| rng.random_range(0..50).to_string()))
-        .with_subtask(Subtask::new(0, "second").with_test(3, |rng| rng.random_range(0..50).to_string()))
-        .with_partial_solution(PartialSolution::new("secretly correct", partial("false")))
-        .with_min_failures(1)
-        .with_max_tries(3)
-        .run_report(Mode::Files);
+        .solution(ECHO)
+        .subtask(Subtask::new(0, "first").test(3, |rng| rng.range(0..50).to_string()))
+        .subtask(Subtask::new(0, "second").test(3, |rng| rng.range(0..50).to_string()))
+        .partial_solution(PartialSolution::new("secretly correct", partial("false")))
+        .min_failures(1)
+        .max_tries(3)
+        .run_report(RunOptions::default());
     let mismatches = mismatches(report);
     assert!(matches!(mismatches.as_slice(), [Mismatch::Passes { subtask: 0, solution: 0 }]), "got {mismatches:?}");
 }

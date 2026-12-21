@@ -30,49 +30,49 @@ fn the_stream_is_frozen() {
     );
 
     let mut seeded = Rng::from_seed(42);
-    assert_eq!(seeded.random_range(0..1_000_000), 814_305);
-    assert_eq!(seeded.random_range(-50..=50), -18);
+    assert_eq!(seeded.range(0..1_000_000), 814_305);
+    assert_eq!(seeded.range(-50..=50), -18);
 }
 
 #[test]
 fn ranges_stay_inside_their_bounds() {
     let mut rng = Rng::from_seed(7);
     for _ in 0..10_000 {
-        let value = rng.random_range(10..20);
+        let value = rng.range(10..20);
         assert!((10..20).contains(&value), "{value} is outside 10..20");
 
-        let value = rng.random_range(10..=20);
+        let value = rng.range(10..=20);
         assert!((10..=20).contains(&value), "{value} is outside 10..=20");
 
-        let value: i32 = rng.random_range(-5..=5);
+        let value: i32 = rng.range(-5..=5);
         assert!((-5..=5).contains(&value), "{value} is outside -5..=5");
     }
-    assert_eq!(rng.random_range(4..=4), 4);
-    assert_eq!(rng.random_range(4..5), 4);
+    assert_eq!(rng.range(4..=4), 4);
+    assert_eq!(rng.range(4..5), 4);
 }
 
 #[test]
 fn full_width_ranges_do_not_overflow() {
     let mut rng = Rng::from_seed(2);
     for _ in 0..1000 {
-        let _: u64 = rng.random_range(..);
-        let _: i64 = rng.random_range(..);
-        let _: i32 = rng.random_range(i32::MIN..=i32::MAX);
-        let _: u8 = rng.random_range(..=u8::MAX);
+        let _: u64 = rng.range(..);
+        let _: i64 = rng.range(..);
+        let _: i32 = rng.range(i32::MIN..=i32::MAX);
+        let _: u8 = rng.range(..=u8::MAX);
     }
 }
 
 #[test]
 #[should_panic(expected = "empty range")]
 fn an_empty_range_panics() {
-    Rng::from_seed(0).random_range(5..5);
+    Rng::from_seed(0).range(5..5);
 }
 
 #[test]
 #[should_panic(expected = "empty range")]
 #[allow(clippy::reversed_empty_ranges)]
 fn a_backwards_range_panics() {
-    Rng::from_seed(0).random_range(5..=4);
+    Rng::from_seed(0).range(5..=4);
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn every_value_of_a_small_range_shows_up() {
     let mut rng = Rng::from_seed(3);
     let mut counts = [0_u32; 6];
     for _ in 0..60_000 {
-        counts[rng.random_range(0..6_usize)] += 1;
+        counts[rng.range(0..6_usize)] += 1;
     }
     for (side, count) in counts.iter().enumerate() {
         assert!((9_000..11_000).contains(count), "side {side} came up {count} times in 60000 rolls");
@@ -90,10 +90,10 @@ fn every_value_of_a_small_range_shows_up() {
 #[test]
 fn random_bool_respects_its_probability() {
     let mut rng = Rng::from_seed(4);
-    assert!(!rng.random_bool(0.0));
-    assert!(rng.random_bool(1.0));
+    assert!(!rng.bool(0.0));
+    assert!(rng.bool(1.0));
 
-    let trues = (0..10_000).filter(|_| rng.random_bool(0.25)).count();
+    let trues = (0..10_000).filter(|_| rng.bool(0.25)).count();
     assert!((2_200..2_800).contains(&trues), "p = 0.25 came up {trues} times in 10000 draws");
 }
 
@@ -129,7 +129,7 @@ fn choose_returns_an_element() {
 fn random_f64_stays_in_the_unit_interval() {
     let mut rng = Rng::from_seed(11);
     for _ in 0..10_000 {
-        let value = rng.random_f64();
+        let value = rng.f64();
         assert!((0.0..1.0).contains(&value), "{value} is outside [0, 1)");
     }
 }
@@ -144,19 +144,19 @@ fn entropy_seeds_differ_between_generators() {
 #[test]
 fn random_vec_has_the_length_and_range_asked_for() {
     let mut rng = Rng::from_seed(1);
-    let values: Vec<i64> = rng.random_vec(1000, -3..=3);
+    let values: Vec<i64> = rng.vec(1000, -3..=3);
     assert_eq!(values.len(), 1000);
     assert_eq!(values.iter().copied().collect::<HashSet<_>>().len(), 7);
-    assert_eq!(rng.random_vec::<u8, _>(0, ..), Vec::<u8>::new());
+    assert_eq!(rng.vec::<u8, _>(0, ..), Vec::<u8>::new());
     // The same stream as drawing the values one at a time.
     let (mut a, mut b) = (Rng::from_seed(5), Rng::from_seed(5));
-    assert_eq!(a.random_vec(20, 0..100), (0..20).map(|_| b.random_range(0..100)).collect::<Vec<_>>());
+    assert_eq!(a.vec(20, 0..100), (0..20).map(|_| b.range(0..100)).collect::<Vec<_>>());
 }
 
 #[test]
 fn random_interval_is_ordered() {
     let mut rng = Rng::from_seed(2);
-    let intervals: Vec<(i32, i32)> = (0..2000).map(|_| rng.random_interval(1..=10)).collect();
+    let intervals: Vec<(i32, i32)> = (0..2000).map(|_| rng.interval(1..=10)).collect();
     assert!(intervals.iter().all(|&(left, right)| 1 <= left && left <= right && right <= 10));
     assert!(intervals.iter().any(|&(left, right)| left == right) && intervals.contains(&(1, 10)));
 }
@@ -164,15 +164,15 @@ fn random_interval_is_ordered() {
 #[test]
 fn skew_leans_towards_an_end() {
     let mut rng = Rng::from_seed(3);
-    let mut average = |skew| (0..4000).map(|_| rng.random_range_skewed(0..1000, skew)).sum::<i32>() / 4000;
+    let mut average = |skew| (0..4000).map(|_| rng.skewed(0..1000, skew)).sum::<i32>() / 4000;
     let (low, even, high) = (average(-3), average(0), average(3));
     assert!((150..250).contains(&low), "the smallest of four values averaged {low}");
     assert!((450..550).contains(&even), "one value averaged {even}");
     assert!((750..850).contains(&high), "the largest of four values averaged {high}");
-    assert_eq!(rng.random_range_skewed(7..=7, 5), 7);
+    assert_eq!(rng.skewed(7..=7, 5), 7);
 
     let (mut a, mut b) = (Rng::from_seed(5), Rng::from_seed(5));
-    assert_eq!(a.random_range_skewed(0..1000, 0), b.random_range(0..1000), "no skew is a plain draw");
+    assert_eq!(a.skewed(0..1000, 0), b.range(0..1000), "no skew is a plain draw");
 }
 
 #[test]
@@ -275,17 +275,17 @@ fn partition_rejects_having_nowhere_to_put_the_total() {
 #[test]
 fn random_string_uses_its_alphabet() {
     let mut rng = Rng::from_seed(9);
-    let text = rng.random_string(300, "ab\u{e9}");
+    let text = rng.string(300, "ab\u{e9}");
     assert_eq!(text.chars().count(), 300);
     assert_eq!(text.chars().collect::<HashSet<_>>(), HashSet::from(['a', 'b', '\u{e9}']));
-    assert_eq!(rng.random_string(0, "x"), "");
-    assert_eq!(rng.random_string(3, "x"), "xxx");
+    assert_eq!(rng.string(0, "x"), "");
+    assert_eq!(rng.string(3, "x"), "xxx");
 }
 
 #[test]
 #[should_panic(expected = "empty alphabet")]
 fn random_string_rejects_an_empty_alphabet() {
-    let _ = Rng::from_seed(0).random_string(3, "");
+    let _ = Rng::from_seed(0).string(3, "");
 }
 
 #[test]
@@ -317,62 +317,62 @@ fn weighted_index_rejects_weights_that_overflow() {
 fn floats_stay_inside_their_range() {
     let mut rng = Rng::from_seed(11);
     for _ in 0..10_000 {
-        let value: f64 = rng.random_range(-2.5..7.5);
+        let value: f64 = rng.range(-2.5..7.5);
         assert!((-2.5..7.5).contains(&value), "{value}");
-        let value: f32 = rng.random_range(1.0..=1.5);
+        let value: f32 = rng.range(1.0..=1.5);
         assert!((1.0..=1.5).contains(&value), "{value}");
     }
-    let average = (0..10_000).map(|_| rng.random_range(0.0..10.0)).sum::<f64>() / 10_000.0;
+    let average = (0..10_000).map(|_| rng.range(0.0..10.0)).sum::<f64>() / 10_000.0;
     assert!((4.8..5.2).contains(&average), "{average}");
-    assert!((rng.random_range(3.0..=3.0_f64) - 3.0).abs() < f64::EPSILON);
+    assert!((rng.range(3.0..=3.0_f64) - 3.0).abs() < f64::EPSILON);
     // A range a single float wide never returns its excluded end.
     let (low, high) = (1.0_f32, 1.0_f32.next_up());
-    assert!((0..1000).all(|_| rng.random_range(low..high).to_bits() == low.to_bits()));
+    assert!((0..1000).all(|_| rng.range(low..high).to_bits() == low.to_bits()));
 }
 
 #[test]
 #[should_panic(expected = "empty range")]
 fn an_empty_range_of_floats_panics() {
-    let _: f64 = Rng::from_seed(0).random_range(1.0..1.0);
+    let _: f64 = Rng::from_seed(0).range(1.0..1.0);
 }
 
 #[test]
 #[should_panic(expected = "two finite ends")]
 fn a_range_of_floats_with_a_nan_panics() {
-    let _: f64 = Rng::from_seed(0).random_range(0.0..f64::NAN);
+    let _: f64 = Rng::from_seed(0).range(0.0..f64::NAN);
 }
 
 #[test]
 #[should_panic(expected = "two finite ends")]
 fn an_unbounded_range_of_floats_panics() {
-    let _: f64 = Rng::from_seed(0).random_range(0.0..);
+    let _: f64 = Rng::from_seed(0).range(0.0..);
 }
 
 #[test]
 #[should_panic(expected = "two finite ends")]
 fn an_infinite_range_of_floats_panics() {
-    let _: f64 = Rng::from_seed(0).random_range(0.0..f64::INFINITY);
+    let _: f64 = Rng::from_seed(0).range(0.0..f64::INFINITY);
 }
 
 #[test]
 fn chars_stay_inside_their_range() {
     let mut rng = Rng::from_seed(12);
-    let letters: HashSet<char> = (0..2000).map(|_| rng.random_range('a'..='z')).collect();
+    let letters: HashSet<char> = (0..2000).map(|_| rng.range('a'..='z')).collect();
     assert_eq!(letters, ('a'..='z').collect());
-    assert!((0..100).all(|_| ('a'..'c').contains(&rng.random_range('a'..'c'))));
-    assert_eq!(rng.random_range('q'..='q'), 'q');
+    assert!((0..100).all(|_| ('a'..'c').contains(&rng.range('a'..'c'))));
+    assert_eq!(rng.range('q'..='q'), 'q');
     // Around the gap that the surrogates leave between the characters.
-    let around_the_gap: HashSet<char> = (0..200).map(|_| rng.random_range('\u{d7fe}'..='\u{e001}')).collect();
+    let around_the_gap: HashSet<char> = (0..200).map(|_| rng.range('\u{d7fe}'..='\u{e001}')).collect();
     assert_eq!(around_the_gap, HashSet::from(['\u{d7fe}', '\u{d7ff}', '\u{e000}', '\u{e001}']));
     for _ in 0..1000 {
-        let _: char = rng.random_range(..);
+        let _: char = rng.range(..);
     }
 }
 
 #[test]
 #[should_panic(expected = "empty range")]
 fn an_empty_range_of_chars_panics() {
-    let _ = Rng::from_seed(0).random_range('b'..'b');
+    let _ = Rng::from_seed(0).range('b'..'b');
 }
 
 /// Like the stream, what the helpers return for a seed can never change.
@@ -381,18 +381,18 @@ fn the_helpers_are_frozen() {
     let mut rng = Rng::from_seed(2025);
     let got = format!(
         "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
-        rng.random_vec(4, 1..=1_000_000_000_i64),
-        rng.random_interval(1..=1000),
-        rng.random_range_skewed(0..1000, 2),
-        rng.random_range_skewed(0..1000, -2),
+        rng.vec(4, 1..=1_000_000_000_i64),
+        rng.interval(1..=1000),
+        rng.skewed(0..1000, 2),
+        rng.skewed(0..1000, -2),
         rng.shuffled(0..6),
         rng.shuffled(1..=6),
         rng.distinct(4, 1..=1_000_000_000_i64),
         rng.partition(100, 5, 1),
-        rng.random_string(8, "abc"),
+        rng.string(8, "abc"),
         rng.weighted_index(&[1, 2, 3]),
-        rng.random_range(0.0..1.0_f64),
-        (rng.random_range(1.0..2.0_f32), rng.random_range('a'..='z')),
+        rng.range(0.0..1.0_f64),
+        (rng.range(1.0..2.0_f32), rng.range('a'..='z')),
     );
     assert_eq!(
         got,

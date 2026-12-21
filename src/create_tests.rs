@@ -1,20 +1,21 @@
 use crate::archiver::archive_files;
 use crate::generate::GeneratedTest;
-use crate::mode::Mode;
+use crate::options::Mode;
 use crate::parallel::parallel_map;
 use crate::progress::ScopedProgressBar;
-use crate::report::{Mismatch, PartialReport, Report, SubtaskInfo, SubtaskResult, TestInfo};
+use crate::report::{Mismatch, PartialReport, Report, SubtaskInfo, TestInfo};
 use crate::rng::Rng;
 use crate::stub::{Part, Stub, stable_hash};
 use crate::{Error, Result, Task, TestId, ToOutput};
 use console::style;
 use cpprunner::Runner;
-use log::{debug, info, warn};
+use log::{debug, warn};
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fs;
 use std::panic::resume_unwind;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 type TestFile<'test> = (String, Cow<'test, str>);
 
@@ -27,16 +28,19 @@ fn format_size(bytes: usize) -> String {
     }
 }
 
-/// On Windows a virus scanner or the indexer often holds an old test file open for a moment.
-fn remove_dir_all_with_retry(path: &Path) -> Result<()> {
+/// On Windows a virus scanner or the indexer often holds an old file open for a moment.
+fn remove_with_retry<F: Fn(&Path) -> std::io::Result<()>>(path: &Path, remove: F) -> Result<()> {
+    if !path.exists() {
+        return Ok(());
+    }
     for attempt in 1..5 {
-        match fs::remove_dir_all(path) {
+        match remove(path) {
             Ok(()) => return Ok(()),
             Err(err) => debug!("Could not remove {} (attempt {attempt}): {err}", path.display()),
         }
-        std::thread::sleep(std::time::Duration::from_millis(50 * attempt));
+        std::thread::sleep(Duration::from_millis(50 * attempt));
     }
-    fs::remove_dir_all(path).map_err(Error::io(path))
+    remove(path).map_err(Error::io(path))
 }
 
 fn describe_difference(first: &str, second: &str) -> String {
@@ -67,10 +71,28 @@ fn with_subtasks(all_tests: &[Vec<GeneratedTest>]) -> impl Iterator<Item = (usiz
 
 impl<T: ToOutput> Task<T> {
     /// Fills in `report` as it goes.
-    pub(crate) fn create_tests(&self, mode: Mode, seed: u64, report: &mut Report) -> Result<()> {
-        self.logger.println("").ok();
-        self.print_title(&format!("Creating tests for task \"{}\"", self.name));
+    pub(crate) fn create_tests(&self, seed: u64, report: &mut Report) -> Result<()> {
+        let start_time = Instant::now();
+        self.describe_task(seed, report);
+        if self.subtasks.is_empty() {
+            warn!("No subtasks defined.");
+        }
+        self.check_declared_subtasks_exist()?;
+        if self.solution_source.is_empty() {
+            return Err(Error::MissingSolution);
+        }
+        let runner = self.runner()?;
+        self.clear_last_run()?;
 
+        self.logger.println(style(&self.name).bold().to_string()).ok();
+        let size = self.create_and_write_tests(seed, &runner, report);
+        let tests = size.as_ref().map_or_else(|_| String::new(), |&size| format!("{} tests, {}, ", report.tests.len(), format_size(size)));
+        // Also after a failure, which may take a random seed to repeat.
+        let logged = self.log_result(&format!("{tests}seed {seed:#018x}, {:.2}s", start_time.elapsed().as_secs_f32()));
+        size.and(logged)
+    }
+
+    fn describe_task(&self, seed: u64, report: &mut Report) {
         report.seed = Some(seed);
         report.subtasks = self
             .subtasks
@@ -81,7 +103,7 @@ impl<T: ToOutput> Task<T> {
             })
             .collect();
         report.partials = self
-            .solutions
+            .partial_solutions
             .iter()
             .map(|solution| {
                 let mut declared: Vec<_> = solution.passes_subtasks.iter().copied().collect();
@@ -93,37 +115,21 @@ impl<T: ToOutput> Task<T> {
                 }
             })
             .collect();
+    }
 
-        if self.subtasks.is_empty() {
-            warn!("No subtasks defined.");
-        }
-        self.check_declared_subtasks_exist()?;
-        if self.solution_source.is_empty() {
-            return Err(Error::MissingSolution);
-        }
+    /// The archive too, so a failed run does not leave the last one's behind.
+    fn clear_last_run(&self) -> Result<()> {
+        let tests_dir = self.tests_dir();
+        remove_with_retry(&tests_dir, |path| fs::remove_dir_all(path))?;
+        remove_with_retry(&self.archive_file(), |path| fs::remove_file(path))?;
+        fs::create_dir_all(&tests_dir).map_err(Error::io(&tests_dir))?;
+        fs::write(self.results_file(), "").map_err(Error::io(&self.results_file()))
+    }
 
-        let runner = self.runner()?;
-        let official = self.solution_source.as_str();
-        let partials: Vec<&str> = self.solutions.iter().map(|solution| solution.source.as_str()).collect();
-
-        if self.tests_path.exists() {
-            remove_dir_all_with_retry(&self.tests_path)?;
-        }
-        fs::create_dir_all(&self.tests_path).map_err(Error::io(&self.tests_path))?;
-        fs::write(self.results_file(), "").map_err(Error::io(&self.results_file()))?;
-
-        self.log_result(&format!("Master seed: {}", style(format!("{seed:#018x}")).bold()))?;
-        let mut rng = Rng::from_seed(seed);
-        let mut all_tests = Vec::new();
-        for (subtask_idx, subtask) in self.subtasks.iter().enumerate() {
-            let progress = format!("[{}/{}]", style(subtask_idx + 1).bold(), style(self.subtasks.len()).bold());
-            self.logger
-                .println(format!("{progress} {}", style(format!("Subtask {}: {}", subtask_idx + 1, subtask.name)).cyan().bold()))
-                .ok();
-            all_tests.push(self.create_tests_for_subtask(subtask_idx, &mut rng, &runner, official, &partials, &mut report.mismatches)?);
-        }
-
-        self.check_tests_are_reproducible(self.reproducibility_checks(mode), &all_tests, self.workers())?;
+    /// Returns how many bytes the tests take.
+    fn create_and_write_tests(&self, seed: u64, runner: &Runner, report: &mut Report) -> Result<usize> {
+        let all_tests = self.generate_tests(seed, runner, &mut report.mismatches)?;
+        self.check_tests_are_reproducible(&all_tests)?;
         let names = self.assign_file_names(&all_tests)?;
         report.tests = names
             .iter()
@@ -137,66 +143,49 @@ impl<T: ToOutput> Task<T> {
             })
             .collect();
 
-        self.log_result("Running official solution:")?;
-        report.official = self.run_solution_on_tests(&all_tests, &runner, official, &|_subtask_idx| false)?;
-        self.warn_about_unreproduced_passes("The official solution", |_subtask_idx| true, &report.official, &all_tests);
-
-        self.run_partial_solutions(&all_tests, &runner, &partials, report)?;
+        self.run_solutions(&all_tests, runner, report)?;
         if !report.mismatches.is_empty() {
             return Err(Error::DeclarationsMismatch { count: report.mismatches.len() });
         }
-
         // Only now, so a failed run leaves no tests.
-        let files = Self::test_files(mode, names, &all_tests);
-        for (name, contents) in &files {
-            let path = self.tests_path.join(name);
-            fs::write(&path, contents.as_bytes()).map_err(Error::io(&path))?;
-        }
-        archive_files(&files, &self.tests_archive_path, self.workers(), &self.logger)?;
-
-        let size = files.iter().map(|(_, contents)| contents.len()).sum();
-        self.log_result(&format!("Tests size: {}", style(format_size(size)).bold()))?;
-        if mode == Mode::Seeds {
-            self.log_result("The test files are seeds: pipe one into the task with --serve to rebuild it")?;
-        }
-        for (i, tests) in all_tests.iter().enumerate() {
-            self.log_result(&format!("Subtask {}: {} tests", i + 1, tests.len()))?;
-        }
-        Ok(())
+        self.write_tests(names, &all_tests)
     }
 
-    /// Runs each partial solution that has done as declared so far on the finished tests. Generation
-    /// only finds one passing a subtask it should fail when it runs out of tries, so this records the
-    /// rest.
-    fn run_partial_solutions(&self, all_tests: &[Vec<GeneratedTest>], runner: &Runner, partials: &[&str], report: &mut Report) -> Result<()> {
-        for (i, (solution, &program)) in self.solutions.iter().zip(partials).enumerate() {
-            if Self::has_mismatch(&report.mismatches, i) {
-                self.log_result(&format!("Skipping partial solution {}: {}, which does other than declared", i + 1, solution.name))?;
-                continue;
-            }
-            self.log_result(&format!("Running partial solution {}: {}", i + 1, solution.name))?;
-            let results = self.run_solution_on_tests(all_tests, runner, program, &|subtask_idx| solution.should_fail(subtask_idx))?;
-            for subtask_idx in (0..self.subtasks.len()).filter(|&idx| results[idx].passed() && solution.should_fail(idx)) {
-                self.record_mismatch(&mut report.mismatches, Mismatch::Passes { solution: i, subtask: subtask_idx });
-            }
-            self.warn_about_unreproduced_passes(&format!("Partial solution {} ({})", i + 1, solution.name), |idx| !solution.should_fail(idx), &results, all_tests);
-            report.partials[i].results = results;
+    fn generate_tests(&self, seed: u64, runner: &Runner, mismatches: &mut Vec<Mismatch>) -> Result<Vec<Vec<GeneratedTest>>> {
+        let mut rng = Rng::from_seed(seed);
+        let mut all_tests = Vec::new();
+        for (subtask_idx, subtask) in self.subtasks.iter().enumerate() {
+            let progress = format!("[{}/{}] {}", subtask_idx + 1, self.subtasks.len(), subtask.name);
+            self.logger.println(style(progress).cyan().to_string()).ok();
+            all_tests.push(self.create_tests_for_subtask(subtask_idx, &mut rng, runner, mismatches)?);
         }
-        Ok(())
+        Ok(all_tests)
+    }
+
+    fn write_tests(&self, names: Vec<(String, String)>, all_tests: &[Vec<GeneratedTest>]) -> Result<usize> {
+        let files = self.test_files(names, all_tests);
+        let tests_dir = self.tests_dir();
+        for (name, contents) in &files {
+            let path = tests_dir.join(name);
+            fs::write(&path, contents.as_bytes()).map_err(Error::io(&path))?;
+        }
+        archive_files(&files, &self.archive_file(), self.options.workers(), &self.logger)?;
+        Ok(files.iter().map(|(_, contents)| contents.len()).sum())
     }
 
     /// Nothing stops a generator from using randomness other than its `Rng`; this catches one before
     /// its seeds are written down.
-    fn check_tests_are_reproducible(&self, times: usize, all_tests: &[Vec<GeneratedTest>], workers: usize) -> Result<()> {
+    fn check_tests_are_reproducible(&self, all_tests: &[Vec<GeneratedTest>]) -> Result<()> {
+        let times = self.options.num_reproducibility_checks();
         let tests: Vec<_> = with_subtasks(all_tests).collect();
         if times == 0 || tests.is_empty() {
             return Ok(());
         }
 
-        info!("Checking that all {} tests can be rebuilt from their seeds ({times} times each)", tests.len());
+        debug!("Checking that all {} tests can be rebuilt from their seeds ({times} times each)", tests.len());
         let progress_bar = ScopedProgressBar::new(&self.logger, (tests.len() * times) as u64);
         let (subtasks, trim_whitespace) = (&self.subtasks, self.trim_whitespace);
-        let mismatches = parallel_map(&tests, workers, |&(subtask_idx, test)| {
+        let mismatches = parallel_map(&tests, self.options.workers(), |&(subtask_idx, test)| {
             (1..=times).find_map(|attempt| {
                 // A generator that panics on a seed it built a test from is not reproducible either.
                 let rebuilt = subtasks[subtask_idx]
@@ -236,7 +225,7 @@ impl<T: ToOutput> Task<T> {
                     subtask: subtask_idx,
                     index_in_subtask: test_in_subtask,
                 };
-                let files = ((self.input_file_name)(id), (self.output_file_name)(id));
+                let files = (self.file_names)(id);
                 if let Some(name) = [&files.0, &files.1].into_iter().find(|&name| !used_names.insert(name.clone())) {
                     return Err(Error::DuplicateFileName { name: name.clone() });
                 }
@@ -246,11 +235,11 @@ impl<T: ToOutput> Task<T> {
         Ok(names)
     }
 
-    fn test_files(mode: Mode, names: Vec<(String, String)>, all_tests: &[Vec<GeneratedTest>]) -> Vec<TestFile<'_>> {
+    fn test_files<'test>(&self, names: Vec<(String, String)>, all_tests: &'test [Vec<GeneratedTest>]) -> Vec<TestFile<'test>> {
         let mut files = Vec::with_capacity(2 * names.len());
         for ((input_name, output_name), (subtask, test)) in names.into_iter().zip(with_subtasks(all_tests)) {
             for (name, part, contents) in [(input_name, Part::Input, &test.input), (output_name, Part::Output, &test.output)] {
-                let contents = if mode == Mode::Files {
+                let contents = if self.options.mode == Mode::Files {
                     Cow::Borrowed(&**contents)
                 } else {
                     let stub = Stub {
@@ -270,7 +259,7 @@ impl<T: ToOutput> Task<T> {
 
     /// Otherwise a wrong (usually 1-based) index silently makes a solution one that fails everywhere.
     fn check_declared_subtasks_exist(&self) -> Result<()> {
-        for (partial_idx, solution) in self.solutions.iter().enumerate() {
+        for (partial_idx, solution) in self.partial_solutions.iter().enumerate() {
             // The smallest, so the error does not depend on hash order.
             if let Some(&subtask) = solution.passes_subtasks.iter().filter(|&&idx| idx >= self.subtasks.len()).min() {
                 return Err(Error::InvalidSubtaskIndex {
@@ -282,15 +271,5 @@ impl<T: ToOutput> Task<T> {
             }
         }
         Ok(())
-    }
-
-    /// Every test already passed these solutions during generation, so this means flaky verdicts,
-    /// usually from a solution right at the time limit.
-    fn warn_about_unreproduced_passes(&self, solution: &str, meant_to_pass: impl Fn(usize) -> bool, results: &[SubtaskResult], all_tests: &[Vec<GeneratedTest>]) {
-        for (subtask_idx, subtask) in self.subtasks.iter().enumerate() {
-            if meant_to_pass(subtask_idx) && !results[subtask_idx].passed() && !all_tests[subtask_idx].is_empty() {
-                warn!("{solution} did not pass subtask {} ({}) when it was run on the finished tests.", subtask_idx + 1, subtask.name);
-            }
-        }
     }
 }

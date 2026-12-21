@@ -41,39 +41,37 @@ impl Coins {
     }
 
     fn random(rng: &mut Rng, n: RangeInclusive<usize>, x: RangeInclusive<i32>) -> Self {
-        let count = rng.random_range(n);
-        Self::new(rng.random_vec(count, x))
+        let count = rng.range(n);
+        Self::new(rng.vec(count, x))
     }
 }
 
 fn main() -> Result<()> {
     // Given n coins, print the smallest sum they cannot make (8 for coins 1, 2, 4).
-    let task = Task::new("Coins", "task2").with_solution(SOLUTION);
+    let task = Task::new("Coins", "task2").solution(SOLUTION);
 
-    let subtask1 = Subtask::new(10, "n = 1")
-        .with_test(5, |rng| Coins::random(rng, 1..=1, 1..=1000))
-        .with_test(1, |_rng| Coins::new(vec![1]));
+    let subtask1 = Subtask::new(10, "n = 1").test(5, |rng| Coins::random(rng, 1..=1, 1..=1000)).test(1, |_rng| Coins::new(vec![1]));
 
-    let subtask2 = Subtask::new(20, "elements in the array are powers of 2 and n <= 30").with_test(5, |rng| {
-        let n = rng.random_range(1..=30);
+    let subtask2 = Subtask::new(20, "elements in the array are powers of 2 and n <= 30").test(5, |rng| {
+        let n = rng.range(1..=30);
         Coins::new((0..n).map(|i| 1 << i).collect())
     });
 
     let subtask3 = Subtask::new(30, "n <= 1000")
-        .with_test(5, |rng| Coins::random(rng, 1..=1000, 1..=1000))
-        .with_test(5, |rng| Coins::random(rng, 1..=1000, 1..=1_000_000_000))
-        .with_test(5, |rng| Coins::random(rng, 1..=1000, 1..=1))
-        .with_test(5, |rng| Coins::random(rng, 1000..=1000, 1..=1000))
-        .with_test(5, |rng| Coins::random(rng, 1000..=1000, 1..=1_000_000_000))
-        .with_test(1, |rng| Coins::random(rng, 1000..=1000, 1..=1));
+        .test(5, |rng| Coins::random(rng, 1..=1000, 1..=1000))
+        .test(5, |rng| Coins::random(rng, 1..=1000, 1..=1_000_000_000))
+        .test(5, |rng| Coins::random(rng, 1..=1000, 1..=1))
+        .test(5, |rng| Coins::random(rng, 1000..=1000, 1..=1000))
+        .test(5, |rng| Coins::random(rng, 1000..=1000, 1..=1_000_000_000))
+        .test(1, |rng| Coins::random(rng, 1000..=1000, 1..=1));
 
     let subtask4 = Subtask::new(40, "n <= 200_000")
-        .with_test(5, |rng| Coins::random(rng, 1..=200_000, 1..=1000))
-        .with_test(5, |rng| Coins::random(rng, 1..=200_000, 1..=1_000_000_000))
-        .with_test(5, |rng| Coins::random(rng, 1..=200_000, 1..=1))
-        .with_test(5, |rng| Coins::random(rng, 200_000..=200_000, 1..=1000))
-        .with_test(5, |rng| Coins::random(rng, 200_000..=200_000, 1..=1_000_000_000))
-        .with_test(1, |rng| Coins::random(rng, 200_000..=200_000, 1..=1));
+        .test(5, |rng| Coins::random(rng, 1..=200_000, 1..=1000))
+        .test(5, |rng| Coins::random(rng, 1..=200_000, 1..=1_000_000_000))
+        .test(5, |rng| Coins::random(rng, 1..=200_000, 1..=1))
+        .test(5, |rng| Coins::random(rng, 200_000..=200_000, 1..=1000))
+        .test(5, |rng| Coins::random(rng, 200_000..=200_000, 1..=1_000_000_000))
+        .test(1, |rng| Coins::random(rng, 200_000..=200_000, 1..=1));
 
-    task.with_subtask(subtask1).with_subtask(subtask2).with_subtask(subtask3).with_subtask(subtask4).run()
+    task.subtask(subtask1).subtask(subtask2).subtask(subtask3).subtask(subtask4).run()
 }

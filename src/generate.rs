@@ -31,14 +31,23 @@ pub struct GeneratedTest {
     pub output: Arc<str>,
 }
 
-/// An index into `Task::solutions`, and the program's source.
+/// An index into `Task::partial_solutions`, and the program's source.
 type IndexedProgram<'task> = (usize, &'task str);
 
-struct Candidate {
+struct Draw {
     generator: usize,
     seed: u64,
-    /// Where the `Rng` goes back to if the candidate's turn never comes.
+    /// Where the `Rng` goes back to if the draw's turn never comes.
     rng_before: Rng,
+}
+
+struct Input {
+    text: Arc<str>,
+    hash: u64,
+}
+
+struct Candidate {
+    draw: Draw,
     /// `None` for an input tried before, which was not run. An error, such as the generator's panic,
     /// counts only once the candidate's turn comes, since an earlier one may already have ended the run.
     run: Result<Option<Run>>,
@@ -46,9 +55,8 @@ struct Candidate {
 
 /// Its runs are only waited for once the candidate's turn comes; dropping it cancels those not yet started.
 struct Run {
-    input: Arc<str>,
-    hash: u64,
-    /// The official solution failing is only an error once the candidate's turn comes.
+    input: Input,
+    /// The official solution failing is kept apart from other errors, as its input is written out.
     official: Result<Official>,
 }
 
@@ -57,8 +65,16 @@ struct Official {
     output: Arc<str>,
     /// Whether the checker accepts the output as an answer to the same input.
     accepted: RunHandle<bool>,
-    /// Of the good solutions and the bad ones that were run, by index into `Task::solutions`.
+    /// Of the good solutions and the bad ones that were run, by index into `Task::partial_solutions`.
     partials: Vec<(usize, RunHandle<RunResult<bool>>)>,
+}
+
+/// What a candidate's runs came to.
+struct Judgement {
+    test: GeneratedTest,
+    broke_a_good_solution: bool,
+    /// The bad solutions it broke.
+    broken: Vec<usize>,
 }
 
 struct Generation<'task, T: ToOutput> {
@@ -66,12 +82,11 @@ struct Generation<'task, T: ToOutput> {
     runner: &'task Runner,
     subtask_idx: usize,
     subtask: &'task Subtask<T>,
-    official: &'task str,
     /// The partial solutions meant to pass this subtask and not yet seen failing it, and those meant
     /// to fail it; neither has any that did other than declared.
     good: Vec<IndexedProgram<'task>>,
     bad: Vec<IndexedProgram<'task>>,
-    /// How many tests each solution meant to fail has to fail; indexed like `Task::solutions`.
+    /// How many tests each solution meant to fail has to fail; indexed like `Task::partial_solutions`.
     targets: Vec<usize>,
     failures: Vec<usize>,
     tried_inputs: HashSet<u64>,
@@ -93,7 +108,7 @@ impl<T: ToOutput> Task<T> {
     /// Logs the mismatch and records it, which leaves the solution out of the rest of the run.
     pub(crate) fn record_mismatch(&self, mismatches: &mut Vec<Mismatch>, mismatch: Mismatch) {
         let solution = mismatch.solution();
-        let name = &self.solutions[solution].name;
+        let name = &self.partial_solutions[solution].name;
         let message = match &mismatch {
             Mismatch::Fails { subtask, verdict, test, .. } => format!(
                 "Partial solution {} ({name}) got {} on the test of generator {} of subtask {} ({}) with seed {:#018x}, which it is declared to pass",
@@ -119,31 +134,30 @@ impl<T: ToOutput> Task<T> {
         mismatches.iter().any(|mismatch| mismatch.solution() == solution)
     }
 
-    pub(crate) fn create_tests_for_subtask(&self, subtask_idx: usize, rng: &mut Rng, runner: &Runner, official: &str, partials: &[&str], mismatches: &mut Vec<Mismatch>) -> Result<Vec<GeneratedTest>> {
+    pub(crate) fn create_tests_for_subtask(&self, subtask_idx: usize, rng: &mut Rng, runner: &Runner, mismatches: &mut Vec<Mismatch>) -> Result<Vec<GeneratedTest>> {
         let subtask = &self.subtasks[subtask_idx];
-        let (good, bad): (Vec<IndexedProgram>, Vec<IndexedProgram>) = partials
+        let (good, bad): (Vec<IndexedProgram>, Vec<IndexedProgram>) = self
+            .partial_solutions
             .iter()
-            .copied()
+            .map(|solution| solution.source.as_str())
             .enumerate()
             .filter(|&(i, _)| !Self::has_mismatch(mismatches, i))
-            .partition(|&(i, _)| !self.solutions[i].should_fail(subtask_idx));
-        let default_target = subtask.min_failures_per_solution.unwrap_or(self.min_failures_per_solution);
+            .partition(|&(i, _)| !self.partial_solutions[i].should_fail(subtask_idx));
         let targets = self
-            .solutions
+            .partial_solutions
             .iter()
-            .map(|solution| solution.min_failures.get(&subtask_idx).copied().unwrap_or(default_target))
+            .map(|solution| solution.min_failures.get(&subtask_idx).copied().unwrap_or(self.min_failures))
             .collect();
-        let progress_target = if bad.is_empty() { 0 } else { default_target };
+        let progress_target = if bad.is_empty() { 0 } else { self.min_failures };
         let mut generation = Generation {
             task: self,
             runner,
             subtask_idx,
             subtask,
-            official,
             good,
             bad,
             targets,
-            failures: vec![0; self.solutions.len()],
+            failures: vec![0; self.partial_solutions.len()],
             tried_inputs: HashSet::new(),
             tests: Vec::new(),
             mismatches,
@@ -185,100 +199,115 @@ impl<'task, T: ToOutput> Generation<'task, T> {
     /// the new inputs, then the good solutions and `bad` where it finished. To stop before a
     /// candidate, the caller puts `rng` back to its `rng_before`, and the candidate is as good as never
     /// drawn.
-    fn wave(&self, rng: &mut Rng, count: usize, mut pick: impl FnMut(&mut Rng) -> usize, bad: &[IndexedProgram]) -> Result<Vec<Candidate>> {
+    fn wave(&self, rng: &mut Rng, count: usize, mut pick: impl FnMut(&mut Rng) -> usize, bad: &[IndexedProgram]) -> Vec<Candidate> {
         let draws: Vec<_> = (0..count)
             .map(|_| {
                 let rng_before = rng.clone();
                 let generator = pick(rng);
-                (generator, rng.next_u64(), rng_before)
-            })
-            .collect();
-        let (subtask_idx, subtask, trim_whitespace) = (self.subtask_idx, self.subtask, self.task.trim_whitespace);
-        let inputs = parallel_map(&draws, self.task.workers(), |&(generator, seed, _)| subtask.generate_input(generator, seed, trim_whitespace));
-
-        // New to both the earlier tests and the earlier candidates of this wave.
-        let mut hashes_in_wave = HashSet::new();
-        let inputs: Vec<Result<Option<(u64, Arc<str>)>>> = draws
-            .iter()
-            .zip(inputs)
-            .map(|(&(generator, seed, _), input)| {
-                let input = input
-                    .unwrap_or_else(|panic| Err(Fault::Generator(panic_message(&*panic))))
-                    .map_err(|fault| fault.into_error(subtask_idx, generator, seed))?;
-                let hash = stable_hash(&input);
-                Ok((!self.tried_inputs.contains(&hash) && hashes_in_wave.insert(hash)).then(|| (hash, input.into())))
-            })
-            .collect();
-
-        // Each official run is followed straight away by the partial solutions' runs on its output.
-        let limits = self.task.limits;
-        let partials: Vec<IndexedProgram> = self.good.iter().chain(bad).copied().collect();
-        let official_runs = draws
-            .iter()
-            .zip(&inputs)
-            .filter_map(|(&(generator, seed, _), input)| Some((generator, seed, input.as_ref().ok()?.as_ref()?.1.clone())))
-            .map(|(generator, seed, input)| Ok((generator, seed, input.clone(), self.runner.spawn(self.official, input, limits)?)))
-            .collect::<cpprunner::Result<Vec<_>>>()
-            .map_err(Error::from_runner)?;
-        let mut officials = Vec::with_capacity(official_runs.len());
-        for (generator, seed, input, run) in official_runs {
-            let output: Arc<str> = match official_output(run.wait().map_err(Error::from_runner)?, subtask_idx, generator, seed) {
-                Ok(output) => self.task.normalise_output(output).into(),
-                Err(err) => {
-                    officials.push(Err(err));
-                    continue;
+                Draw {
+                    generator,
+                    seed: rng.next_u64(),
+                    rng_before,
                 }
-            };
-            let check = |program| self.runner.spawn_checked(program, input.clone(), output.clone(), &self.task.checker, limits);
-            let accepted = self.runner.spawn_check(&self.task.checker, input.clone(), output.clone(), output.clone());
-            let partials = partials.iter().map(|&(i, program)| Ok((i, check(program)?))).collect::<cpprunner::Result<_>>();
-            officials.push(Ok(Official {
-                accepted: accepted.map_err(Error::from_runner)?,
-                partials: partials.map_err(Error::from_runner)?,
-                output,
-            }));
-        }
+            })
+            .collect();
+        let inputs = self.build_inputs(&draws);
+        let runs = self.start_runs(&draws, inputs, bad);
+        draws.into_iter().zip(runs).map(|(draw, run)| Candidate { draw, run }).collect()
+    }
 
-        let mut officials = officials.into_iter();
-        let candidates = draws.into_iter().zip(inputs).map(|((generator, seed, rng_before), input)| Candidate {
-            generator,
-            seed,
-            rng_before,
-            run: input.map(|input| {
-                let (hash, input) = input?;
-                Some(Run {
-                    input,
-                    hash,
-                    official: officials.next()?,
-                })
-            }),
-        });
-        Ok(candidates.collect())
+    /// `None` for an input that is not new to both the earlier tests and the earlier draws.
+    fn build_inputs(&self, draws: &[Draw]) -> Vec<Result<Option<Input>>> {
+        let (subtask_idx, subtask, trim_whitespace) = (self.subtask_idx, self.subtask, self.task.trim_whitespace);
+        let texts = parallel_map(draws, self.task.options.workers(), |draw| subtask.generate_input(draw.generator, draw.seed, trim_whitespace));
+
+        let mut hashes = HashSet::new();
+        draws
+            .iter()
+            .zip(texts)
+            .map(|(draw, text)| {
+                let text = text
+                    .unwrap_or_else(|panic| Err(Fault::Generator(panic_message(&*panic))))
+                    .map_err(|fault| fault.into_error(subtask_idx, draw.generator, draw.seed))?;
+                let hash = stable_hash(&text);
+                let is_new = !self.tried_inputs.contains(&hash) && hashes.insert(hash);
+                Ok(is_new.then(|| Input { text: text.into(), hash }))
+            })
+            .collect()
+    }
+
+    /// Waits for the official solution's runs, but not for the partial solutions'.
+    fn start_runs(&self, draws: &[Draw], inputs: Vec<Result<Option<Input>>>, bad: &[IndexedProgram]) -> Vec<Result<Option<Run>>> {
+        // All queued before the first is waited for.
+        let official_runs: Vec<Result<Option<(Input, RunHandle)>>> = inputs
+            .into_iter()
+            .map(|input| {
+                let Some(input) = input? else { return Ok(None) };
+                let run = self.runner.spawn(&self.task.solution_source, input.text.clone(), self.task.limits).map_err(Error::from_runner)?;
+                Ok(Some((input, run)))
+            })
+            .collect();
+
+        draws
+            .iter()
+            .zip(official_runs)
+            .map(|(draw, run)| {
+                let Some((input, run)) = run? else { return Ok(None) };
+                let result = run.wait().map_err(Error::from_runner)?;
+                let official = match official_output(result, self.subtask_idx, draw.generator, draw.seed) {
+                    Ok(output) => Ok(self.start_partials(&input, self.task.normalise_output(output).into(), bad)?),
+                    Err(err) => Err(err),
+                };
+                Ok(Some(Run { input, official }))
+            })
+            .collect()
+    }
+
+    fn start_partials(&self, input: &Input, output: Arc<str>, bad: &[IndexedProgram]) -> Result<Official> {
+        let checker = &self.task.checker;
+        let accepted = self.runner.spawn_check(checker, input.text.clone(), output.clone(), output.clone()).map_err(Error::from_runner)?;
+        let partials = self
+            .good
+            .iter()
+            .chain(bad)
+            .map(|&(i, program)| Ok((i, self.runner.spawn_checked(program, input.text.clone(), output.clone(), checker, self.task.limits)?)))
+            .collect::<cpprunner::Result<_>>()
+            .map_err(Error::from_runner)?;
+        Ok(Official { output, accepted, partials })
     }
 
     fn write_problem_file(&self, name: &str, contents: &str) -> Result<()> {
-        let path = self.task.problem_path.join(name);
+        let path = self.task.path.join(name);
         std::fs::write(&path, contents).map_err(Error::io(&path))
     }
 
     /// Waits for the candidate's runs. The official solution failing is an error; a solution meant to
-    /// pass failing is recorded. Returns the test, whether such a solution failed it, and which of
-    /// `bad` did.
-    fn judge(&mut self, generator: usize, seed: u64, run: Run, bad: &[IndexedProgram]) -> Result<(GeneratedTest, bool, Vec<usize>)> {
+    /// pass failing is recorded.
+    fn judge(&mut self, draw: &Draw, run: Run, bad: &[IndexedProgram]) -> Result<Judgement> {
         let official = match run.official {
             Ok(official) => official,
-            Err(err) => return self.write_problem_file("failing_test.in", &run.input).and(Err(err)),
+            Err(err) => return self.write_problem_file("failing_test.in", &run.input.text).and(Err(err)),
         };
         if !official.accepted.wait().map_err(Error::from_runner)? {
-            self.write_problem_file("failing_test.in", &run.input)?;
+            self.write_problem_file("failing_test.in", &run.input.text)?;
             return Err(Error::OfficialSolutionFailed {
                 subtask: self.subtask_idx,
-                generator,
-                seed,
+                generator: draw.generator,
+                seed: draw.seed,
                 verdict: Verdict::WrongAnswer,
             });
         }
-        let (mut good_failed, mut bad_failed) = (false, Vec::new());
+
+        let mut judgement = Judgement {
+            test: GeneratedTest {
+                generator: draw.generator,
+                seed: draw.seed,
+                input: run.input.text,
+                output: official.output,
+            },
+            broke_a_good_solution: false,
+            broken: Vec::new(),
+        };
         for (i, partial) in official.partials {
             let verdict = Verdict::from(&partial.wait().map_err(Error::from_runner)?);
             if verdict == Verdict::Ok {
@@ -286,37 +315,24 @@ impl<'task, T: ToOutput> Generation<'task, T> {
             }
             // One meant to pass may have left `good` earlier in the wave.
             if self.good.iter().any(|&(j, _)| j == i) {
-                good_failed = true;
-                self.good_failed(i, verdict, generator, seed, &run.input, &official.output)?;
+                judgement.broke_a_good_solution = true;
+                self.good_failed(i, verdict, &judgement.test)?;
             } else if bad.iter().any(|&(j, _)| j == i) {
-                bad_failed.push(i);
+                judgement.broken.push(i);
             }
         }
-        let test = GeneratedTest {
-            generator,
-            seed,
-            input: run.input,
-            output: official.output,
-        };
-        Ok((test, good_failed, bad_failed))
+        Ok(judgement)
     }
 
     /// Records a solution meant to pass the subtask failing a test of it, which leaves it out of the
     /// rest of the run. The first such test is written out to debug it with.
-    fn good_failed(&mut self, solution: usize, verdict: Verdict, generator: usize, seed: u64, input: &str, expected: &str) -> Result<()> {
+    fn good_failed(&mut self, solution: usize, verdict: Verdict, test: &GeneratedTest) -> Result<()> {
         let Some(&(_, program)) = self.good.iter().find(|&&(i, _)| i == solution) else { return Ok(()) };
         self.good.retain(|&(i, _)| i != solution);
         // Outputs are not kept, so it is run again for its own.
-        let output = match self.runner.spawn(program, input, self.task.limits).and_then(RunHandle::wait).map_err(Error::from_runner)? {
+        let output = match self.runner.spawn(program, test.input.clone(), self.task.limits).and_then(RunHandle::wait).map_err(Error::from_runner)? {
             RunResult::Ok { output, .. } => Some(output),
             _ => None,
-        };
-        let test = FailedTest {
-            generator,
-            seed,
-            input: excerpt(input),
-            expected: excerpt(expected),
-            output: output.as_deref().map(excerpt),
         };
         let first = !self.mismatches.iter().any(|mismatch| matches!(mismatch, Mismatch::Fails { .. }));
         self.task.record_mismatch(
@@ -325,16 +341,22 @@ impl<'task, T: ToOutput> Generation<'task, T> {
                 solution,
                 subtask: self.subtask_idx,
                 verdict,
-                test,
+                test: FailedTest {
+                    generator: test.generator,
+                    seed: test.seed,
+                    input: excerpt(&test.input),
+                    expected: excerpt(&test.output),
+                    output: output.as_deref().map(excerpt),
+                },
             },
         );
         if !first {
             return Ok(());
         }
 
-        self.write_problem_file("failing_test.in", input)?;
-        self.write_problem_file("failing_test_correct_output.out", expected)?;
-        let wrong_output = self.task.problem_path.join("failing_test_wrong_output.out");
+        self.write_problem_file("failing_test.in", &test.input)?;
+        self.write_problem_file("failing_test_correct_output.out", &test.output)?;
+        let wrong_output = self.task.path.join("failing_test_wrong_output.out");
         match &output {
             Some(output) => self.write_problem_file("failing_test_wrong_output.out", output)?,
             None if wrong_output.is_file() => std::fs::remove_file(&wrong_output).map_err(Error::io(&wrong_output))?,
@@ -345,29 +367,30 @@ impl<'task, T: ToOutput> Generation<'task, T> {
 
     /// Returns the test, and whether it broke a solution: one meant to pass, or a bad one that still
     /// owed failures.
-    fn try_out(&mut self, generator: usize, seed: u64, run: Run, bad: &[IndexedProgram]) -> Result<(GeneratedTest, bool)> {
-        self.tried_inputs.insert(run.hash);
-        let (test, mut counted, bad_failed) = self.judge(generator, seed, run, bad)?;
-        for i in bad_failed {
+    fn try_out(&mut self, draw: &Draw, run: Run, bad: &[IndexedProgram]) -> Result<(GeneratedTest, bool)> {
+        self.tried_inputs.insert(run.input.hash);
+        let judgement = self.judge(draw, run, bad)?;
+        let mut counted = judgement.broke_a_good_solution;
+        for i in judgement.broken {
             if self.owes(i) {
                 self.failures[i] += 1;
                 counted = true;
             }
         }
-        Ok((test, counted))
+        Ok((judgement.test, counted))
     }
 
     fn stress_test(&mut self, rng: &mut Rng) -> Result<()> {
         for generator in (0..self.subtask.num_generators()).filter(|_| self.subtask.stress_tests > 0) {
-            info!("Stress testing generator {generator}");
+            info!("Stress testing generator {} of subtask {}", generator + 1, self.subtask_idx + 1);
             let progress_bar = ScopedProgressBar::new(&self.task.logger, self.subtask.stress_tests as u64);
             let mut left = self.subtask.stress_tests;
             while left > 0 {
-                let wave = self.wave(rng, left.min(self.task.workers()), |_rng| generator, &[])?;
+                let wave = self.wave(rng, left.min(self.task.options.workers()), |_rng| generator, &[]);
                 left -= wave.len();
                 for candidate in wave {
                     if let Some(run) = candidate.run? {
-                        self.judge(generator, candidate.seed, run, &[])?;
+                        self.judge(&candidate.draw, run, &[])?;
                     }
                     progress_bar.inc(1);
                 }
@@ -382,16 +405,16 @@ impl<'task, T: ToOutput> Generation<'task, T> {
             let (mut got, mut repeats) = (0, 0);
             while got < needed && repeats < MAX_REPEATED_TESTS {
                 let owed = self.still_owed();
-                for candidate in self.wave(rng, (needed - got).min(self.task.workers()), |_rng| generator, &owed)? {
+                for candidate in self.wave(rng, (needed - got).min(self.task.options.workers()), |_rng| generator, &owed) {
                     if repeats == MAX_REPEATED_TESTS {
-                        *rng = candidate.rng_before;
+                        *rng = candidate.draw.rng_before;
                         break;
                     }
                     let Some(run) = candidate.run? else {
                         repeats += 1;
                         continue;
                     };
-                    let (test, _) = self.try_out(generator, candidate.seed, run, &owed)?;
+                    let (test, _) = self.try_out(&candidate.draw, run, &owed)?;
                     self.tests.push(test);
                     found_progress_bar.inc(1);
                     got += 1;
@@ -399,7 +422,8 @@ impl<'task, T: ToOutput> Generation<'task, T> {
             }
             if got < needed {
                 warn!(
-                    "Generator {generator} of subtask {} produced only {got} of {needed} tests, because it kept repeating tests it had already generated.",
+                    "Generator {} of subtask {} produced only {got} of {needed} tests, because it kept repeating tests it had already generated.",
+                    generator + 1,
                     self.subtask_idx + 1
                 );
             }
@@ -419,17 +443,17 @@ impl<'task, T: ToOutput> Generation<'task, T> {
             }
 
             // No more than the tries left, so only finding every failure can end the hunt mid-wave.
-            let wave_size = self.task.workers().min(self.task.max_tries - tries);
-            for candidate in self.wave(rng, wave_size, |rng| subtask.pick_generator(rng).unwrap_or_default(), &owed)? {
+            let wave_size = self.task.options.workers().min(self.task.max_tries - tries);
+            for candidate in self.wave(rng, wave_size, |rng| subtask.pick_generator(rng).unwrap_or_default(), &owed) {
                 if self.nothing_is_owed() {
-                    *rng = candidate.rng_before;
+                    *rng = candidate.draw.rng_before;
                     return Ok(());
                 }
                 tries += 1;
                 tries_progress_bar.inc(1);
                 let Some(run) = candidate.run? else { continue };
 
-                let (test, broke_a_solution) = self.try_out(candidate.generator, candidate.seed, run, &owed)?;
+                let (test, broke_a_solution) = self.try_out(&candidate.draw, run, &owed)?;
                 if broke_a_solution {
                     self.tests.push(test);
                     tries = 0;
@@ -464,7 +488,7 @@ impl<'task, T: ToOutput> Generation<'task, T> {
                 self.failures[i],
                 self.targets[i],
                 i + 1,
-                self.task.solutions[i].name
+                self.task.partial_solutions[i].name
             );
         }
     }

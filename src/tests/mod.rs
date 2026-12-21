@@ -7,7 +7,7 @@ mod frankenstein_tests;
 mod generic_tests;
 mod golden_tests;
 mod graph_tests;
-mod mode_tests;
+mod options_tests;
 mod partial_solution_tests;
 mod report_tests;
 mod rng_tests;
@@ -18,7 +18,7 @@ mod to_output_tests;
 mod trim_whitespace_tests;
 
 use crate::report::{Mismatch, Report};
-use crate::{Error, Task, ToOutput};
+use crate::{Error, Mode, RunOptions, Task, ToOutput};
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -39,6 +39,10 @@ pub fn mismatches(report: Report) -> Vec<Mismatch> {
         report.mismatches
     );
     report.mismatches
+}
+
+pub fn in_mode(mode: Mode) -> RunOptions {
+    RunOptions { mode, ..RunOptions::default() }
 }
 
 /// In a fresh directory, deleted with the guard.
