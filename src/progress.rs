@@ -1,31 +1,29 @@
 use indicatif::{MultiProgress, ProgressBar};
 use std::ops::Deref;
+use std::sync::LazyLock;
+
+/// One for the process, as is the log it keeps clear of the bars.
+pub static TERMINAL: LazyLock<MultiProgress> = LazyLock::new(MultiProgress::new);
 
 /// Removed when dropped, also on an early `?` return.
-pub struct ScopedProgressBar<'logger> {
-    logger: &'logger MultiProgress,
-    bar: ProgressBar,
-}
+pub struct ScopedProgressBar(ProgressBar);
 
-impl<'logger> ScopedProgressBar<'logger> {
-    pub fn new(logger: &'logger MultiProgress, len: u64) -> Self {
-        Self {
-            logger,
-            bar: logger.add(ProgressBar::new(len)),
-        }
+impl ScopedProgressBar {
+    pub fn new(len: usize) -> Self {
+        Self(TERMINAL.add(ProgressBar::new(len as u64)))
     }
 }
 
-impl Deref for ScopedProgressBar<'_> {
+impl Deref for ScopedProgressBar {
     type Target = ProgressBar;
 
     fn deref(&self) -> &Self::Target {
-        &self.bar
+        &self.0
     }
 }
 
-impl Drop for ScopedProgressBar<'_> {
+impl Drop for ScopedProgressBar {
     fn drop(&mut self) {
-        self.logger.remove(&self.bar);
+        TERMINAL.remove(&self.0);
     }
 }

@@ -92,14 +92,14 @@ fn a_stub_rebuilds_the_file_a_normal_run_wrote() {
     }
 }
 
-/// A test whose whitespace any normalisation would change.
+/// A test whose whitespace any normalisation would change, in its input and its output.
 fn whitespace_task(path: &Path, trim: bool) -> Task<String> {
     Task::new("Whitespace", path)
         .normalised_whitespace(trim)
         .solution(
             "
             #include <iostream>
-            int main() { int n; std::cin >> n; std::cout << n; }
+            int main() { int n; std::cin >> n; std::cout << \"  \" << n << \"\\n\\n x  \"; }
         ",
         )
         .subtask(Subtask::new(100, "one test").test(1, |_rng| "  3 \t\n\n\n 1   2     3".to_owned()))
@@ -107,20 +107,21 @@ fn whitespace_task(path: &Path, trim: bool) -> Task<String> {
 
 #[test]
 fn whitespace_survives_being_rebuilt() {
-    let awkward = "  3 \t\n\n\n 1   2     3";
+    let awkward = ["  3 \t\n\n\n 1   2     3", "  3\n\n x  "];
     let files_dir = TempDir::new().unwrap();
     let seeds_dir = TempDir::new().unwrap();
 
     whitespace_task(files_dir.path(), false).run_report(RunOptions::default()).into_result().unwrap();
     whitespace_task(seeds_dir.path(), false).run_report(in_mode(Mode::Seeds)).into_result().unwrap();
-    assert_eq!(input_file(files_dir.path(), "test"), awkward, "the file itself should hold the untouched input");
 
-    let stub = input_file(seeds_dir.path(), "test");
-    let (result, served) = serve_raw(&whitespace_task(seeds_dir.path(), false), &stub);
-    result.unwrap();
-
-    // Byte for byte, so without a trailing newline either.
-    assert_eq!(served, awkward);
+    let (files, stubs) = (test_files(files_dir.path()), test_files(seeds_dir.path()));
+    for ((file, stub), expected) in files.iter().zip(&stubs).zip(awkward) {
+        assert_eq!(file.1, expected, "{} should hold the untouched text", file.0);
+        let (result, served) = serve_raw(&whitespace_task(seeds_dir.path(), false), &stub.1);
+        result.unwrap();
+        // Byte for byte, so without a trailing newline either.
+        assert_eq!(served, expected);
+    }
 }
 
 #[test]

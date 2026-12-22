@@ -22,10 +22,10 @@ pub fn to_output_derive(input: TokenStream) -> TokenStream {
         #[automatically_derived]
         impl #impl_generics ::ezcp::ToOutput for #name #ty_generics #where_clause {
             #[allow(unused_variables)]
-            fn write_output(self, out: &mut ::std::string::String) {
+            fn write_output(&self, out: &mut ::std::string::String) {
                 #({
                     let start = out.len();
-                    ::ezcp::ToOutput::write_output(#fields, out);
+                    ::ezcp::ToOutput::write_output(&#fields, out);
                     if out.len() > start && !out.ends_with('\n') {
                         out.push('\n');
                     }

@@ -15,7 +15,7 @@ subtasks and fail the rest. Running the binary writes, under the task's path:
 | `tests.zip` | the same files |
 | `results.txt` | each solution's points and verdicts per subtask, the size of the tests and the master seed |
 | `build/` | compiled solutions, cached by source |
-| `failing_test.in`, `failing_test_correct_output.out`, `failing_test_wrong_output.out` | after the official solution fails, or the first partial solution meant to pass that fails, the test it failed |
+| `failing_test.in`, `failing_test_correct_output.out`, `failing_test_wrong_output.out` | if the official solution failed, or a partial solution meant to pass, the test it failed (the first such partial solution's) |
 
 The partial solutions are how a test set is proven strong. EZCP keeps hunting for tests until each
 partial solution has failed at least 5 tests of every subtask it is declared to fail, and fails the
@@ -144,7 +144,7 @@ non-zero exit code, on any failure.
 - Validators assert the subtask's constraints. A panic in a generator or validator ends the run with
   its message, so validate every subtask.
 - Inputs and official outputs have their whitespace normalised (runs collapse, one trailing newline)
-  unless `normalised_whitespace(false)`.
+  unless `normalised_whitespace(false)`, which writes both exactly as they are.
 - Time limits are CPU milliseconds, memory limits megabytes of peak memory.
 
 ## Writing inputs
@@ -171,7 +171,7 @@ let sizes = rng.partition(200_000_usize, t, 1);
 Counted(sizes.into_iter().map(|n| Case { n, values: rng.vec(n, 1..=1_000_000_000) }).collect())
 ```
 
-A hand-written impl writes into the buffer: `impl ToOutput for X { fn write_output(self, out: &mut String) { ... } }`.
+A hand-written impl writes into the buffer: `impl ToOutput for X { fn write_output(&self, out: &mut String) { ... } }`.
 
 ## Rng
 
@@ -179,7 +179,7 @@ A hand-written impl writes into the buffer: `impl ToOutput for X { fn write_outp
 draws; negative `k`: min of `1 - k`), `vec(n, range)`, `interval(range)` (`l <= r`),
 `distinct(k, range)`, `shuffled(iter)` (`shuffled(1..=n)` for a permutation), `shuffle(&mut slice)`,
 `partition(total, parts, min_part)`, `string(n, alphabet)`, `choose(&slice)`,
-`weighted_index(&[w0, w1, ...])`, `bool(p)`, `f64()`, `next_u64()`.
+`weighted_index(&[w0, w1, ...])`, `bool(p)`, `next_u64()`.
 
 ## Graph
 
@@ -220,9 +220,8 @@ match rng.weighted_index(&[3, 2, 2, 1, 1]) {
 - A few initial tests per generator (2–6) is enough; the hunt adds what the partial solutions need.
 - Targeted generators that are only for the hunt get count 0, so they add tests only when those tests
   break something.
-- Put the statement's samples first, with `fixed_test`, in the first subtask they satisfy.
-- `stress_tests(n)` on a subtask runs each generator `n` times through the solutions meant to
-  pass before generating, which catches a generator that breaks the constraints or the solutions.
+- Add the statement's samples with `fixed_test`, in the first subtask they satisfy. A subtask's fixed
+  tests come before its others, in the order given.
 - `Task::min_failures(n)` and `Task::max_tries(n)` tune how hard the hunt tries (5 and 100).
 - `PartialSolution::min_failures(subtask, n)` sets a partial solution's own target there; 1 suits
   a subtask it is far too slow for.
@@ -236,7 +235,8 @@ match rng.weighted_index(&[3, 2, 2, 1, 1]) {
 
 | Error | Meaning and fix |
 | --- | --- |
-| `CompileFailed` | A C++ source did not compile; the message has the compiler's output. |
+| `CompileFailed` | A C++ source did not compile; the message has the compiler's output. The last run's tests are still there. |
+| `NotFromEarlierRun` | `tests/` or `tests.zip` is there without a `results.txt`, so EZCP did not write it (or the results were deleted). Delete it, or give the task another path. |
 | `OfficialSolutionFailed` | The official solution failed on a test (`failing_test.in`); `verdict` says how. Either it is wrong or slow, or the generator breaks the constraints: add or tighten the validator. `WrongAnswer` means the checker rejected its own output. |
 | `CheckerFailed` | The checker crashed, ran out of time or exited with a code other than 0, 1 or 2. |
 | `InvalidSubtaskIndex` | A subtask index counted from one. |

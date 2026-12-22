@@ -39,8 +39,8 @@ fn fingerprint(path: &Path) -> (usize, u64) {
     (files.len(), stable_hash(&listing.concat()))
 }
 
-/// Exercises duplicates, stress tests, generators that only hunt, and
-/// partial solutions that are broken often, rarely and never.
+/// Exercises duplicates, fixed tests, generators that only hunt, and partial solutions that are broken often,
+/// rarely and never.
 fn scenario(path: &Path) -> Task<String> {
     Task::new("Golden", path)
         .solution(DOUBLE)
@@ -49,7 +49,8 @@ fn scenario(path: &Path) -> Task<String> {
                 .test(4, |rng| format!("{}\n", rng.range(1..=6)))
                 .test(3, |rng| format!("{}\n", rng.range(1..=3)))
                 .test(2, |_rng| "5\n".to_owned())
-                .stress_tests(3),
+                .fixed_test("6\n".to_owned())
+                .fixed_test("2\n".to_owned()),
         )
         .subtask(
             Subtask::new(30, "medium")
@@ -78,7 +79,7 @@ fn a_seed_keeps_producing_the_same_test_set() {
         seed.map_or(task, |seed| scenario(dir.path()).seed(seed)).run_report(in_mode(mode)).into_result().unwrap();
         fingerprint(dir.path())
     });
-    let expected = [(54, 0x66a1_d9c7_de4b_c9f6), (56, 0x8855_1510_2763_4662), (54, 0x1546_cee4_2ff5_2aba), (56, 0xd7d2_d940_d624_7fb7)];
+    let expected = [(54, 0x448e_81ce_9c5a_9027), (56, 0x1f1e_4aca_6ae9_712a), (54, 0x0840_7697_8efc_3414), (56, 0x94f8_75ce_39c3_ecdb)];
     assert_eq!(got, expected, "\n{got:#018x?}");
 }
 
@@ -93,6 +94,6 @@ fn the_test_set_does_not_depend_on_the_number_of_jobs() {
             ..RunOptions::default()
         };
         scenario(dir.path()).run_report(options).into_result().unwrap();
-        assert_eq!(fingerprint(dir.path()), (54, 0x66a1_d9c7_de4b_c9f6), "with {jobs} jobs");
+        assert_eq!(fingerprint(dir.path()), (54, 0x448e_81ce_9c5a_9027), "with {jobs} jobs");
     }
 }

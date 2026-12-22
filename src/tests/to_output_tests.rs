@@ -112,7 +112,7 @@ mod derive_without_the_trait_in_scope {
 
     #[test]
     fn derive_works_without_importing_the_trait() {
-        assert_eq!(crate::ToOutput::to_output(Input { n: 2, values: vec![1, 2] }), "2\n1 2\n");
+        assert_eq!(crate::ToOutput::to_output(&Input { n: 2, values: vec![1, 2] }), "2\n1 2\n");
     }
 }
 
@@ -175,7 +175,7 @@ mod same_bytes_as_before {
     /// Text whose whitespace is as awkward as a hand-written generator's can be.
     fn text(rng: &mut Rng) -> String {
         let pieces = ["", "", "a", "7", " ", "\n", "x y", "b\n", "c ", "\t", " d", "\n\n", "\u{e9}", "e\r\n"];
-        (0..rng.range(0..3)).map(|_| *rng.choose(&pieces).unwrap_or(&"")).collect()
+        (0..rng.range(0..3)).map(|_| *rng.choose(&pieces)).collect()
     }
 
     fn texts(rng: &mut Rng) -> Vec<String> {
@@ -184,11 +184,11 @@ mod same_bytes_as_before {
 
     /// Also checks that appending to a buffer gives the same bytes whatever
     /// the buffer already ends in.
-    fn assert_renders<T: ToOutput + Clone>(value: &T, expected: &str) {
-        assert_eq!(value.clone().to_output(), expected);
+    fn assert_renders<T: ToOutput>(value: &T, expected: &str) {
+        assert_eq!(value.to_output(), expected);
         for prefix in ["", "x", "x ", "x\n", " "] {
             let mut out = prefix.to_owned();
-            value.clone().write_output(&mut out);
+            value.write_output(&mut out);
             assert_eq!(out, format!("{prefix}{expected}"), "after {prefix:?}");
         }
     }
@@ -263,6 +263,10 @@ fn slices_and_arrays_are_written_like_vecs() {
     assert_eq!([[1, 2], [3, 4]].to_output(), "1 2\n3 4\n");
     assert_eq!(<[i32; 0]>::default().to_output(), "");
     assert_eq!((2, [0.5, 1.5]).to_output(), "2 0.5 1.5\n");
+    // Of values that cannot be cloned too, and of references to them.
+    let rows = [Tuple(1, "a".to_owned(), vec![]), Tuple(2, "b".to_owned(), vec![3])];
+    assert_eq!(rows[..].to_output(), "1\na\n2\nb\n3\n");
+    assert_eq!(rows.iter().rev().collect::<Vec<_>>().to_output(), "2\nb\n3\n1\na\n");
 }
 
 #[test]

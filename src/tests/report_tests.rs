@@ -1,12 +1,7 @@
 use crate::report::{Mismatch, Verdict};
-use crate::rng::Rng;
-use crate::tests::{DOUBLE, mismatches, test_files, test_task, wrong_when};
+use crate::tests::{DOUBLE, mismatches, number, test_files, test_task, wrong_when};
 use crate::{PartialSolution, RunOptions, Subtask, Task};
 use serde_json::{Value, json};
-
-fn number(range: std::ops::RangeInclusive<i64>) -> impl Fn(&mut Rng) -> String + Send + Sync {
-    move |rng| format!("{}\n", rng.range(range.clone()))
-}
 
 fn two_subtasks(task: Task<String>) -> Task<String> {
     task.solution(DOUBLE)
@@ -101,6 +96,30 @@ fn the_outcome_cache_spares_runs_it_has_seen() {
     assert_eq!(runs(), 5);
     build(Task::new("again", dir.path())).run_report(options()).into_result().unwrap();
     assert_eq!(runs(), 5);
+}
+
+#[test]
+fn the_official_solution_runs_once_per_test() {
+    let (dir, task) = test_task();
+    let log = dir.path().join("runs.log");
+    // The output is too long for the outcome cache.
+    let counting = format!(
+        "#include <cstdio>\nint main() {{ long long n; if (scanf(\"%lld\", &n) != 1) return 1; FILE* f = fopen({:?}, \"a\"); fputs(\"x\\n\", f); fclose(f); printf(\"%0200lld\\n\", n); }}",
+        log.display().to_string()
+    );
+    let report = task
+        .solution(counting)
+        .subtask(Subtask::new(40, "small").test(3, number(1..=1000)))
+        .subtask(Subtask::new(60, "empty"))
+        // Appends from runs at once can overwrite each other on Windows.
+        .run_report(RunOptions {
+            jobs: Some(1),
+            ..RunOptions::default()
+        });
+    assert!(report.error.is_none(), "got {:?}", report.error);
+    assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), 3);
+    assert!(report.official[0].passed() && report.official[0].memory_kb > 0, "got {:?}", report.official);
+    assert!(!report.official[1].passed(), "a subtask without tests passes nobody");
 }
 
 #[test]

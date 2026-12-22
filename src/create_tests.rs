@@ -2,19 +2,18 @@ use crate::archiver::archive_files;
 use crate::generate::GeneratedTest;
 use crate::options::Mode;
 use crate::parallel::parallel_map;
-use crate::progress::ScopedProgressBar;
+use crate::progress::{ScopedProgressBar, TERMINAL};
 use crate::report::{Mismatch, PartialReport, Report, SubtaskInfo, TestInfo};
 use crate::rng::Rng;
 use crate::stub::{Part, Stub, stable_hash};
 use crate::{Error, Result, Task, TestId, ToOutput};
 use console::style;
-use cpprunner::Runner;
+use cpprunner::{Check, Runner};
 use log::{debug, warn};
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::fs;
-use std::panic::resume_unwind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 type TestFile<'test> = (String, Cow<'test, str>);
@@ -27,6 +26,9 @@ fn format_size(bytes: usize) -> String {
         format!("{:.2}MB", bytes / 1_000_000.0)
     }
 }
+
+/// The test the last run failed on: its input, the right output and the wrong one.
+const FAILING_TEST_FILES: [&str; 3] = ["failing_test.in", "failing_test_correct_output.out", "failing_test_wrong_output.out"];
 
 /// On Windows a virus scanner or the indexer often holds an old file open for a moment.
 fn remove_with_retry<F: Fn(&Path) -> std::io::Result<()>>(path: &Path, remove: F) -> Result<()> {
@@ -81,10 +83,12 @@ impl<T: ToOutput> Task<T> {
         if self.solution_source.is_empty() {
             return Err(Error::MissingSolution);
         }
-        let runner = self.runner()?;
-        self.clear_last_run()?;
+        self.check_nothing_else_is_overwritten()?;
 
-        self.logger.println(style(&self.name).bold().to_string()).ok();
+        TERMINAL.println(style(&self.name).bold().to_string()).ok();
+        let runner = self.runner()?;
+        self.compile_all(&runner)?;
+        self.clear_last_run()?;
         let size = self.create_and_write_tests(seed, &runner, report);
         let tests = size.as_ref().map_or_else(|_| String::new(), |&size| format!("{} tests, {}, ", report.tests.len(), format_size(size)));
         // Also after a failure, which may take a random seed to repeat.
@@ -117,8 +121,39 @@ impl<T: ToOutput> Task<T> {
             .collect();
     }
 
+    /// A path such as `.` would otherwise lose the `tests` folder of a Rust project.
+    fn check_nothing_else_is_overwritten(&self) -> Result<()> {
+        let is_there = |path: &PathBuf| path.is_file() || fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_some());
+        match [self.tests_dir(), self.archive_file()].into_iter().find(is_there) {
+            Some(path) if !self.results_file().exists() => Err(Error::NotFromEarlierRun { path }),
+            _ => Ok(()),
+        }
+    }
+
+    /// All at once, and before the last run's tests are removed, so that a typo does not cost them.
+    fn compile_all(&self, runner: &Runner) -> Result<()> {
+        let checker = if let Check::Program(source) = &self.checker { Some(source) } else { None };
+        let partials = self.partial_solutions.iter().map(|solution| &solution.source);
+        let sources: Vec<_> = std::iter::once(&self.solution_source).chain(checker).chain(partials).collect();
+        let compiled = parallel_map(&sources, self.options.workers(), |source| runner.compile(source));
+        compiled.into_iter().collect::<cpprunner::Result<()>>().map_err(Error::from_runner)
+    }
+
+    /// Replaces what an earlier failure left, `None` with nothing, so the files are always of one test.
+    pub(crate) fn write_failing_test(&self, contents: [Option<&str>; 3]) -> Result<()> {
+        for (name, contents) in FAILING_TEST_FILES.into_iter().zip(contents) {
+            let path = self.path.join(name);
+            match contents {
+                Some(contents) => fs::write(&path, contents).map_err(Error::io(&path))?,
+                None => remove_with_retry(&path, |path| fs::remove_file(path))?,
+            }
+        }
+        Ok(())
+    }
+
     /// The archive too, so a failed run does not leave the last one's behind.
     fn clear_last_run(&self) -> Result<()> {
+        self.write_failing_test([None; 3])?;
         let tests_dir = self.tests_dir();
         remove_with_retry(&tests_dir, |path| fs::remove_dir_all(path))?;
         remove_with_retry(&self.archive_file(), |path| fs::remove_file(path))?;
@@ -156,7 +191,7 @@ impl<T: ToOutput> Task<T> {
         let mut all_tests = Vec::new();
         for (subtask_idx, subtask) in self.subtasks.iter().enumerate() {
             let progress = format!("[{}/{}] {}", subtask_idx + 1, self.subtasks.len(), subtask.name);
-            self.logger.println(style(progress).cyan().to_string()).ok();
+            TERMINAL.println(style(progress).cyan().to_string()).ok();
             all_tests.push(self.create_tests_for_subtask(subtask_idx, &mut rng, runner, mismatches)?);
         }
         Ok(all_tests)
@@ -169,7 +204,7 @@ impl<T: ToOutput> Task<T> {
             let path = tests_dir.join(name);
             fs::write(&path, contents.as_bytes()).map_err(Error::io(&path))?;
         }
-        archive_files(&files, &self.archive_file(), self.options.workers(), &self.logger)?;
+        archive_files(&files, &self.archive_file(), self.options.workers())?;
         Ok(files.iter().map(|(_, contents)| contents.len()).sum())
     }
 
@@ -183,33 +218,26 @@ impl<T: ToOutput> Task<T> {
         }
 
         debug!("Checking that all {} tests can be rebuilt from their seeds ({times} times each)", tests.len());
-        let progress_bar = ScopedProgressBar::new(&self.logger, (tests.len() * times) as u64);
-        let (subtasks, trim_whitespace) = (&self.subtasks, self.trim_whitespace);
+        let progress_bar = ScopedProgressBar::new(tests.len() * times);
         let mismatches = parallel_map(&tests, self.options.workers(), |&(subtask_idx, test)| {
             (1..=times).find_map(|attempt| {
                 // A generator that panics on a seed it built a test from is not reproducible either.
-                let rebuilt = subtasks[subtask_idx]
-                    .generate_input(test.generator, test.seed, trim_whitespace)
-                    .unwrap_or_else(|fault| format!("{fault:?}"));
+                let rebuilt = self.generate_input(subtask_idx, test.generator, test.seed).unwrap_or_else(|err| err.to_string());
                 progress_bar.inc(1);
                 (*rebuilt != *test.input).then_some((attempt, rebuilt))
             })
         });
 
         for (&(subtask_idx, test), mismatch) in tests.iter().zip(mismatches) {
-            match mismatch {
-                Ok(None) => {}
-                Ok(Some((attempt, rebuilt))) => {
-                    return Err(Error::GeneratorNotReproducible {
-                        subtask: subtask_idx,
-                        generator: test.generator,
-                        seed: test.seed,
-                        attempt,
-                        attempts: times,
-                        details: describe_difference(&test.input, &rebuilt),
-                    });
-                }
-                Err(panic) => resume_unwind(panic),
+            if let Some((attempt, rebuilt)) = mismatch {
+                return Err(Error::GeneratorNotReproducible {
+                    subtask: subtask_idx,
+                    generator: test.generator,
+                    seed: test.seed,
+                    attempt,
+                    attempts: times,
+                    details: describe_difference(&test.input, &rebuilt),
+                });
             }
         }
         Ok(())
@@ -238,7 +266,7 @@ impl<T: ToOutput> Task<T> {
     fn test_files<'test>(&self, names: Vec<(String, String)>, all_tests: &'test [Vec<GeneratedTest>]) -> Vec<TestFile<'test>> {
         let mut files = Vec::with_capacity(2 * names.len());
         for ((input_name, output_name), (subtask, test)) in names.into_iter().zip(with_subtasks(all_tests)) {
-            for (name, part, contents) in [(input_name, Part::Input, &test.input), (output_name, Part::Output, &test.output)] {
+            for (name, part, contents) in [(input_name, Part::Input, &test.input), (output_name, Part::Output, &test.answer.output)] {
                 let contents = if self.options.mode == Mode::Files {
                     Cow::Borrowed(&**contents)
                 } else {

@@ -2,12 +2,12 @@
 //! session with an error instead.
 
 use crate::stub::{Part, Stub, stable_hash};
-use crate::verdict::official_output;
 use crate::{Error, Result, Task, ToOutput};
 use cpprunner::Runner;
 use log::{debug, warn};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
+use std::sync::Arc;
 
 impl<T: ToOutput> Task<T> {
     pub(crate) fn serve(&self) -> Result<()> {
@@ -36,15 +36,15 @@ impl<T: ToOutput> Task<T> {
         Ok(())
     }
 
-    fn rebuild(&self, stub: &Stub, official_solution: &mut Option<Runner>) -> Result<String> {
+    fn rebuild(&self, stub: &Stub, official_solution: &mut Option<Runner>) -> Result<Arc<str>> {
         let Some(subtask) = self.subtasks.get(stub.subtask) else {
             return Err(Error::InvalidStub {
                 details: format!("there is no subtask {}; this task has {}", stub.subtask + 1, self.subtasks.len()),
             });
         };
-        if stub.generator >= subtask.num_generators() {
+        if stub.generator >= subtask.generators.len() {
             return Err(Error::InvalidStub {
-                details: format!("there is no generator {} in subtask {}; it has {}", stub.generator + 1, stub.subtask + 1, subtask.num_generators()),
+                details: format!("there is no generator {} in subtask {}; it has {}", stub.generator + 1, stub.subtask + 1, subtask.generators.len()),
             });
         }
 
@@ -54,7 +54,7 @@ impl<T: ToOutput> Task<T> {
             .map_err(|err| Error::InvalidStub { details: err.to_string() })?;
 
         let payload = match stub.part {
-            Part::Input => input,
+            Part::Input => input.into(),
             Part::Output => self.run_official_solution(stub, &input, official_solution)?,
         };
 
@@ -86,12 +86,12 @@ impl<T: ToOutput> Task<T> {
         Ok(payload)
     }
 
-    fn run_official_solution(&self, stub: &Stub, input: &str, official_solution: &mut Option<Runner>) -> Result<String> {
+    fn run_official_solution(&self, stub: &Stub, input: &str, official_solution: &mut Option<Runner>) -> Result<Arc<str>> {
         let runner = if let Some(runner) = official_solution { runner } else { official_solution.insert(self.runner()?) };
         let result = runner
             .spawn(&self.solution_source, input, self.limits)
             .and_then(cpprunner::RunHandle::wait)
             .map_err(Error::from_runner)?;
-        Ok(self.normalise_output(official_output(result, stub.subtask, stub.generator, stub.seed)?))
+        Ok(self.official_answer(result, stub.subtask, stub.generator, stub.seed)?.output)
     }
 }

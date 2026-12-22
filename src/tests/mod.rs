@@ -18,7 +18,7 @@ mod to_output_tests;
 mod trim_whitespace_tests;
 
 use crate::report::{Mismatch, Report};
-use crate::{Error, Mode, RunOptions, Task, ToOutput};
+use crate::{Error, Mode, Rng, RunOptions, Task, ToOutput};
 use std::path::Path;
 use tempfile::TempDir;
 
@@ -27,6 +27,11 @@ pub const DOUBLE: &str = "#include <iostream>\nint main() { long long n; std::ci
 /// [`DOUBLE`], but one more where `condition` holds.
 pub fn wrong_when(condition: &str) -> String {
     format!("#include <iostream>\nint main() {{ long long n; std::cin >> n; std::cout << (({condition}) ? 2 * n + 1 : 2 * n) << '\\n'; }}")
+}
+
+/// A generator of a number alone on its line.
+pub fn number(range: std::ops::RangeInclusive<i64>) -> impl Fn(&mut Rng) -> String + Send + Sync {
+    move |rng| format!("{}\n", rng.range(range.clone()))
 }
 
 /// The mismatches of a run that had to end with [`Error::DeclarationsMismatch`] for them.

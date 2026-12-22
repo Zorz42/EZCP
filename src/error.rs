@@ -1,4 +1,5 @@
 use crate::report::Verdict;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use thiserror::Error;
 
@@ -12,6 +13,10 @@ pub enum Error {
 
     #[error("Could not write the archive: {details}")]
     Archive { details: String },
+
+    /// The path has tests or an archive, but no `results.txt` from the run that would have made them.
+    #[error("{} is not from an earlier run of EZCP, so it is not overwritten. Move or delete it, or give the task another path", path.display())]
+    NotFromEarlierRun { path: PathBuf },
 
     #[error("Two test files are named {name}")]
     DuplicateFileName { name: String },
@@ -103,6 +108,7 @@ impl Error {
         match self {
             Self::Io { .. } => "Io",
             Self::Archive { .. } => "Archive",
+            Self::NotFromEarlierRun { .. } => "NotFromEarlierRun",
             Self::DuplicateFileName { .. } => "DuplicateFileName",
             Self::CompilerNotFound => "CompilerNotFound",
             Self::CompileFailed { .. } => "CompileFailed",
@@ -140,11 +146,10 @@ impl Error {
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-/// A panic's message, if it has one.
-pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
-    payload
-        .downcast_ref::<String>()
-        .cloned()
-        .or_else(|| payload.downcast_ref::<&str>().map(|message| (*message).to_owned()))
-        .unwrap_or_else(|| "a panic without a message".to_owned())
+/// What `f` returns, or the message it panicked with.
+pub fn catch_panic<T, F: FnOnce() -> T>(f: F) -> Result<T, String> {
+    catch_unwind(AssertUnwindSafe(f)).map_err(|payload| match payload.downcast::<String>() {
+        Ok(message) => *message,
+        Err(payload) => payload.downcast_ref().map_or("a panic without a message", |message: &&str| *message).to_owned(),
+    })
 }

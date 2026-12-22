@@ -53,7 +53,7 @@ fn agrees_with_trim_whitespace() {
     let pieces = ["a", "12", " ", " ", "\n", "\n", "\t", "\r\n", "\r", "\u{b}", "\u{c}", "\u{a0}", "\u{2028}", "\u{e9}", "-"];
     let mut rng = Rng::from_seed(99);
     for _ in 0..50_000 {
-        let text: String = (0..rng.range(0..9)).map(|_| *rng.choose(&pieces).unwrap_or(&"")).collect();
+        let text: String = (0..rng.range(0..9)).map(|_| *rng.choose(&pieces)).collect();
         assert_eq!(trim_whitespace_owned(text.clone()), trim_whitespace(&text), "for {text:?}");
         // Trimming the ends first, as outputs once were, changes nothing either.
         assert_eq!(trim_whitespace(&(text.trim().to_owned() + "\n")), trim_whitespace(&text), "for {text:?}");

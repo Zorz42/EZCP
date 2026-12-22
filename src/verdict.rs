@@ -1,4 +1,3 @@
-use crate::{Error, Result};
 use console::style;
 use cpprunner::RunResult;
 use std::fmt::Display;
@@ -49,16 +48,4 @@ impl Display for Verdict {
         let code = style(self.code()).bright().bold();
         write!(f, "{}", if *self == Self::Ok { code.green() } else { code.red() })
     }
-}
-
-/// The output, or the error for the official solution failing on the test of `generator` of
-/// `subtask` with `seed`.
-pub fn official_output(result: RunResult, subtask: usize, generator: usize, seed: u64) -> Result<String> {
-    let verdict = match result {
-        RunResult::Ok { output, .. } => return Ok(output),
-        RunResult::TimedOut => Verdict::TimedOut,
-        RunResult::MemoryLimitExceeded => Verdict::MemoryLimitExceeded,
-        RunResult::ExitCode(_) | RunResult::Signal(_) | RunResult::OutputLimitExceeded => Verdict::Crashed,
-    };
-    Err(Error::OfficialSolutionFailed { subtask, generator, seed, verdict })
 }

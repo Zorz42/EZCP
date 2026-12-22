@@ -1,13 +1,9 @@
 use crate::report::{Mismatch, Verdict};
 use crate::rng::Rng;
 use crate::task::DEFAULT_SEED;
-use crate::tests::{DOUBLE, in_mode, mismatches, test_files, test_task, wrong_when};
+use crate::tests::{DOUBLE, in_mode, mismatches, number, test_files, test_task, wrong_when};
 use crate::{Error, Mode, PartialSolution, RunOptions, Subtask, Task};
 use std::path::Path;
-
-fn number(range: std::ops::RangeInclusive<i64>) -> impl Fn(&mut Rng) -> String + Send + Sync {
-    move |rng| format!("{}\n", rng.range(range.clone()))
-}
 
 /// The points in `solution`'s row of the results file, and what it says of each subtask.
 fn results_of(path: &Path, solution: &str) -> (u32, Vec<String>) {
@@ -259,10 +255,164 @@ fn fixed_tests_are_written_as_they_are_given() {
                 served.push(String::from_utf8(answer).unwrap());
             }
         }
-        // In file name order: the inputs and outputs of the two samples, which are shuffled.
-        served.sort();
-        assert_eq!(served, ["14\n", "28\n", "3\n", "6\n"], "in {mode:?}");
+        assert_eq!(served, ["3\n", "6\n", "14\n", "28\n"], "in {mode:?}");
     }
+}
+
+#[test]
+fn fixed_tests_come_first_whatever_the_others_are() {
+    for seed in 0..5 {
+        let (dir, task) = test_task();
+        task.solution(DOUBLE)
+            // Would often give the fixed tests itself.
+            .subtask(Subtask::new(100, "all").test(5, number(1..=9)).fixed_test("7".to_owned()).fixed_test("3".to_owned()))
+            .seed(seed)
+            .run_report(RunOptions::default())
+            .into_result()
+            .unwrap();
+        let files = test_files(dir.path());
+        assert_eq!(files.len(), 14, "with seed {seed}");
+        assert_eq!([&files[0].1, &files[2].1], ["7\n", "3\n"], "with seed {seed}");
+    }
+}
+
+#[test]
+fn the_hunt_does_not_try_fixed_tests_again() {
+    let (dir, _) = test_task::<String>();
+    for seed in 0..5 {
+        let samples = (1..=9).fold(Subtask::new(100, "all"), |subtask, n| subtask.fixed_test(n.to_string()));
+        // One try is enough only if it is the random generator's.
+        Task::new("samples", dir.path())
+            .solution(DOUBLE)
+            .subtask(samples.test(0, number(1000..=1_000_000)))
+            .partial_solution(PartialSolution::new("small only", wrong_when("n > 100")))
+            .min_failures(1)
+            .max_tries(1)
+            .seed(seed)
+            .run_report(RunOptions::default())
+            .into_result()
+            .unwrap();
+    }
+}
+
+#[test]
+fn repeated_tests_do_not_use_up_the_tries() {
+    let (dir, _) = test_task::<String>();
+    for seed in 0..10 {
+        // One draw in ten is new, and one new test in five breaks the solution.
+        Task::new("repeats", dir.path())
+            .solution(DOUBLE)
+            .subtask(Subtask::new(100, "all").test(0, |rng| if rng.bool(0.1) { rng.range(2..=1_000_000) } else { 1 }))
+            .partial_solution(PartialSolution::new("sometimes wrong", wrong_when("n % 5 == 0")))
+            .min_failures(1)
+            .seed(seed)
+            .run_report(RunOptions::default())
+            .into_result()
+            .unwrap();
+    }
+}
+
+#[test]
+fn the_hunt_gives_up_at_the_same_candidate_with_any_number_of_jobs() {
+    let (dir, _) = test_task::<String>();
+    for seed in 0..10 {
+        let outcome = |jobs: usize| {
+            let report = Task::new("narrow", dir.path())
+                .solution(DOUBLE)
+                .subtask(Subtask::new(100, "all").test(0, number(1..=12)))
+                .partial_solution(PartialSolution::new("small only", wrong_when("n > 4")))
+                .min_failures(8)
+                .max_tries(3)
+                .seed(seed)
+                .run_report(RunOptions {
+                    jobs: Some(jobs),
+                    ..RunOptions::default()
+                });
+            (report.tests.iter().map(|test| test.seed).collect::<Vec<_>>(), report.mismatches.len())
+        };
+        let one_by_one = outcome(1);
+        for jobs in [3, 8] {
+            assert_eq!(outcome(jobs), one_by_one, "with seed {seed} and {jobs} jobs");
+        }
+    }
+}
+
+#[test]
+fn a_subtask_left_without_tests_by_the_hunt_is_a_mismatch() {
+    let (_dir, task) = test_task();
+    let report = task
+        .solution(DOUBLE)
+        .subtask(Subtask::new(100, "all").test(0, number(1..=1000)))
+        .partial_solution(PartialSolution::new("secretly right", DOUBLE))
+        .max_tries(5)
+        .run_report(RunOptions::default());
+    let mismatches = mismatches(report);
+    assert!(matches!(mismatches.as_slice(), [Mismatch::Passes { subtask: 0, solution: 0 }]), "got {mismatches:?}");
+}
+
+fn double(path: &Path) -> Task<String> {
+    Task::new("Double", path).solution(DOUBLE).subtask(Subtask::new(100, "all").test(3, number(1..=1000)))
+}
+
+#[test]
+fn files_ezcp_did_not_write_are_not_overwritten() {
+    for name in ["tests/integration.rs", "tests.zip"] {
+        let dir = tempfile::TempDir::new().unwrap();
+        let file = dir.path().join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "precious").unwrap();
+
+        // The first refusal may not make the second run take the files for its own.
+        for _ in 0..2 {
+            let result = double(dir.path()).run_report(RunOptions::default()).into_result();
+            assert!(matches!(&result, Err(Error::NotFromEarlierRun { path }) if file.starts_with(path)), "got {result:?}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "precious");
+        }
+        std::fs::remove_file(&file).unwrap();
+        double(dir.path()).run_report(RunOptions::default()).into_result().unwrap();
+    }
+}
+
+#[test]
+fn a_compile_error_keeps_the_last_tests() {
+    let (dir, _) = test_task::<String>();
+    double(dir.path()).run_report(RunOptions::default()).into_result().unwrap();
+    let files = test_files(dir.path());
+
+    let result = double(dir.path())
+        .partial_solution(PartialSolution::new("typo", "int main() { retrun 0; }"))
+        .run_report(RunOptions::default())
+        .into_result();
+    assert!(matches!(result, Err(Error::CompileFailed { .. })), "got {result:?}");
+    assert_eq!(test_files(dir.path()), files);
+    assert!(dir.path().join("tests.zip").exists());
+}
+
+#[test]
+fn the_failing_test_files_are_of_the_last_runs_last_failure() {
+    let (dir, _) = test_task::<String>();
+    let failing = || ["failing_test.in", "failing_test_correct_output.out", "failing_test_wrong_output.out"].map(|name| std::fs::read_to_string(dir.path().join(name)).ok());
+    let wrong = |passes: &[usize]| PartialSolution::new("wrong", wrong_when("true")).passes(passes);
+
+    let one = Subtask::new(100, "one").fixed_test("5".to_owned());
+    let report = Task::new("t", dir.path()).solution(DOUBLE).subtask(one).partial_solution(wrong(&[0])).run_report(RunOptions::default());
+    mismatches(report);
+    assert_eq!(failing(), ["5\n", "10\n", "11\n"].map(|text| Some(text.to_owned())));
+
+    // The partial solution fails first, then the official one, which has no output to go with it.
+    let crashes = DOUBLE.replace("std::cout", "if (n > 100) return 1; std::cout");
+    let result = Task::new("t", dir.path())
+        .solution(crashes)
+        .subtask(Subtask::new(50, "small").fixed_test("5".to_owned()))
+        .subtask(Subtask::new(50, "large").fixed_test("500".to_owned()))
+        .partial_solution(wrong(&[0, 1]))
+        .run_report(RunOptions::default())
+        .into_result();
+    assert!(matches!(result, Err(Error::OfficialSolutionFailed { subtask: 1, .. })), "got {result:?}");
+    assert_eq!(failing(), [Some("500\n".to_owned()), None, None]);
+
+    double(dir.path()).run_report(RunOptions::default()).into_result().unwrap();
+    assert_eq!(failing(), [None, None, None]);
 }
 
 #[test]

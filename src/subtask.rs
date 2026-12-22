@@ -1,38 +1,21 @@
-use crate::Error;
-use crate::error::panic_message;
 use crate::rng::Rng;
 use crate::to_output::ToOutput;
-use crate::whitespace::trim_whitespace_owned;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 
-type Generator<T> = Box<dyn Fn(&mut Rng) -> T + Send + Sync>;
 type Validator<T> = Box<dyn Fn(&T) + Send + Sync>;
 
-/// A generator or a validator that panicked, with the panic's message.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Fault {
-    Generator(String),
-    Validator(String),
-}
-
-impl Fault {
-    /// All from zero.
-    pub fn into_error(self, subtask: usize, generator: usize, seed: u64) -> Error {
-        match self {
-            Self::Generator(message) => Error::GeneratorPanicked { subtask, generator, seed, message },
-            Self::Validator(message) => Error::ValidatorRejected { subtask, generator, seed, message },
-        }
-    }
+pub struct Generator<T> {
+    pub build: Box<dyn Fn(&mut Rng) -> T + Send + Sync>,
+    /// How many tests it contributes up front.
+    pub count: usize,
+    /// Always gives the same test, which comes first in its subtask and is no use to the hunt.
+    pub is_fixed: bool,
 }
 
 pub struct Subtask<T: ToOutput> {
     pub(crate) name: String,
     pub(crate) points: u32,
-    generators: Vec<Generator<T>>,
-    /// How many tests each generator contributes up front.
-    pub(crate) initial_counts: Vec<usize>,
-    pub(crate) stress_tests: usize,
-    validator: Option<Validator<T>>,
+    pub(crate) generators: Vec<Generator<T>>,
+    pub(crate) validator: Option<Validator<T>>,
 }
 
 impl<T: ToOutput> Subtask<T> {
@@ -42,8 +25,6 @@ impl<T: ToOutput> Subtask<T> {
             name: name.to_owned(),
             points,
             generators: Vec::new(),
-            initial_counts: Vec::new(),
-            stress_tests: 0,
             validator: None,
         }
     }
@@ -52,30 +33,26 @@ impl<T: ToOutput> Subtask<T> {
     /// break partial solutions. All of its randomness has to come from the `Rng`.
     #[must_use]
     pub fn test<F: Fn(&mut Rng) -> T + Send + Sync + 'static>(mut self, count: usize, generator: F) -> Self {
-        self.generators.push(Box::new(generator));
-        self.initial_counts.push(count);
+        self.generators.push(Generator {
+            build: Box::new(generator),
+            count,
+            is_fixed: false,
+        });
         self
     }
 
-    /// One test, always the same.
+    /// One test, always the same. A subtask's fixed tests come before its others, in the order given.
     #[must_use]
-    pub fn fixed_test(self, test: T) -> Self
+    pub fn fixed_test(mut self, test: T) -> Self
     where
         T: Clone + Send + Sync + 'static,
     {
-        self.test(1, move |_rng| test.clone())
-    }
-
-    /// First runs each generator `count` times through the solutions meant to pass and discards the
-    /// tests, to catch generators that hang or break them.
-    #[must_use]
-    pub const fn stress_tests(mut self, count: usize) -> Self {
-        self.stress_tests = count;
+        self.generators.push(Generator {
+            build: Box::new(move |_rng| test.clone()),
+            count: 1,
+            is_fixed: true,
+        });
         self
-    }
-
-    pub(crate) fn num_generators(&self) -> usize {
-        self.generators.len()
     }
 
     /// Is given every generated test and panics on one outside the constraints.
@@ -83,25 +60,5 @@ impl<T: ToOutput> Subtask<T> {
     pub fn validator<F: Fn(&T) + Send + Sync + 'static>(mut self, validator: F) -> Self {
         self.validator = Some(Box::new(validator));
         self
-    }
-
-    pub(crate) fn generate_test(&self, generator: usize, seed: u64) -> Result<T, Fault> {
-        let test = catch_unwind(AssertUnwindSafe(|| self.generators[generator](&mut Rng::from_seed(seed)))).map_err(|panic| Fault::Generator(panic_message(&*panic)))?;
-        if let Some(validator) = &self.validator {
-            catch_unwind(AssertUnwindSafe(|| validator(&test))).map_err(|panic| Fault::Validator(panic_message(&*panic)))?;
-        }
-        Ok(test)
-    }
-
-    /// Shared by generation and serving, so a served test matches its file byte for byte. Writing the
-    /// test out counts as the generator's.
-    pub(crate) fn generate_input(&self, generator: usize, seed: u64, trim_whitespace: bool) -> Result<String, Fault> {
-        let test = self.generate_test(generator, seed)?;
-        let raw = catch_unwind(AssertUnwindSafe(|| test.to_output())).map_err(|panic| Fault::Generator(panic_message(&*panic)))?;
-        Ok(if trim_whitespace { trim_whitespace_owned(raw) } else { raw })
-    }
-
-    pub(crate) fn pick_generator(&self, rng: &mut Rng) -> Option<usize> {
-        (!self.generators.is_empty()).then(|| rng.range(0..self.generators.len()))
     }
 }

@@ -63,12 +63,13 @@ itself.
 
 ## How a run goes
 
-For each subtask: the stress tests, if asked for; the initial tests of every generator; then the
-hunt, which draws candidates from the subtask's generators and keeps those that break a partial
+Every solution is compiled first. For each subtask come the initial tests of every generator, then
+the hunt, which draws candidates from the subtask's generators and keeps those that break a partial
 solution meant to fail the subtask, until each such solution has failed `min_failures` tests (5)
-or `max_tries` candidates in a row (100) broke nothing. A partial solution meant to pass that
-fails, or one meant to fail that fails nothing, is an error. Every solution then runs on the finished
-tests for `results.txt`, and only then are the tests written.
+or `max_tries` new candidates in a row (100) broke nothing. A partial solution meant to pass that
+fails, or one meant to fail that fails nothing, is an error. Every partial solution then runs on the
+finished tests for `results.txt`, and only then are the tests written: each subtask's fixed tests,
+then the others in random order.
 
 ## Inputs
 
@@ -86,7 +87,7 @@ A generator returns anything that implements `ToOutput`:
 
 Values that are lines themselves, such as tuples and structs, are not joined by spaces:
 `Counted(vec![(1, 2), (3, 4)])` is `2`, `1 2`, `3 4` on three lines, which is also how several test
-cases go into one input. A hand-written `ToOutput` implements `write_output`.
+cases go into one input. A hand-written `ToOutput` implements `write_output(&self, out)`.
 
 ## Randomness
 
@@ -103,7 +104,7 @@ cases go into one input. A hand-written `ToOutput` implements `write_output`.
 | `partition(total, parts, min)` | sizes adding up to `total`, as for a limit on the sum of `n` |
 | `string(n, "abc")` | a string over an alphabet |
 | `choose(&slice)`, `weighted_index(&[3, 1])` | a random element, an index with odds |
-| `bool(p)`, `f64()` | a coin toss, a value in `[0, 1)` |
+| `bool(p)` | a coin toss |
 
 `Graph` builds graphs: `random`, `random_connected`, `random_bipartite`, `full`,
 `cycle`, `grid`, `random_forest`, the directed `random_directed` and `random_dag`,
@@ -118,9 +119,8 @@ and trees: `random_tree` (shallow), `random_uniform_tree`, `random_deep_tree`,
 Subtask::new(30, "n <= 1000")
     .test(5, |rng| ...)              // five tests from this generator
     .test(0, |rng| ...)              // only used by the hunt
-    .fixed_test(sample)              // one hand-written test
+    .fixed_test(sample)              // one hand-written test, before the others
     .validator(|input| assert!(...)) // panics on a test outside the constraints
-    .stress_tests(100)               // runs each generator 100 times first
 ```
 
 `Task::partial_solution(PartialSolution::new(name, source).passes(&[0, 2]))` adds a solution that has
@@ -192,4 +192,5 @@ error goes to stderr and the exit code is non-zero.
 - Peak memory is resident memory on Linux and macOS, committed memory on Windows.
 - On Linux, solutions are linked statically if the compiler has `libc.a` and `libstdc++.a` (on Fedora
   `glibc-static` and `libstdc++-static`), which halves the cost of a short run.
-- The tests directory is emptied by every run.
+- Every run replaces `tests/` and `tests.zip`, once everything has compiled. If they are there without
+  the `results.txt` of an earlier run, they are not EZCP's, and the run stops instead.

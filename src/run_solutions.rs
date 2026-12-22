@@ -1,10 +1,10 @@
-//! The final run of every solution on the finished tests, and the table of how each did.
+//! The final run of every partial solution on the finished tests, and the table of how each solution did.
 
 use crate::generate::GeneratedTest;
 use crate::progress::ScopedProgressBar;
 use crate::report::{Mismatch, Report, SubtaskResult};
 use crate::verdict::Verdict;
-use crate::{Error, Result, Task, ToOutput};
+use crate::{Error, PartialSolution, Result, Task, ToOutput};
 use console::{Alignment, measure_text_width, pad_str};
 use cpprunner::{RunResult, Runner};
 use log::warn;
@@ -64,6 +64,16 @@ fn describe(result: &SubtaskResult) -> String {
     if parts.is_empty() { "no tests".to_owned() } else { parts.join(" ") }
 }
 
+/// From the runs that made the tests, all of which it passed.
+fn official_result(tests: &[GeneratedTest]) -> SubtaskResult {
+    SubtaskResult {
+        verdicts: tests.first().map(|_| (Verdict::Ok, tests.len())).into_iter().collect(),
+        time_ms: tests.iter().map(|test| test.answer.time_ms).max().unwrap_or(0),
+        memory_kb: tests.iter().map(|test| test.answer.memory_kb).max().unwrap_or(0),
+        ..SubtaskResult::default()
+    }
+}
+
 impl<T: ToOutput> Task<T> {
     /// Leaves out the partial solutions that already did other than declared. Generation only finds one
     /// passing a subtask it should fail when it runs out of tries, so this records the rest.
@@ -71,21 +81,31 @@ impl<T: ToOutput> Task<T> {
         let table = Table::new(self, all_tests);
         self.log_result(&table.header())?;
 
-        report.official = self.run_solution(all_tests, runner, &self.solution_source, |_subtask_idx| false)?;
+        report.official = all_tests.iter().map(|tests| official_result(tests)).collect();
         self.log_result(&self.result_row(&table, OFFICIAL, &report.official))?;
-        self.warn_about_unreproduced_passes("The official solution", |_subtask_idx| true, &report.official, all_tests);
 
         for (i, solution) in self.partial_solutions.iter().enumerate() {
             if Self::has_mismatch(&report.mismatches, i) {
                 self.log_result(&format!("{}   not as declared", table.row(&solution.name, "-", [])))?;
                 continue;
             }
-            let results = self.run_solution(all_tests, runner, &solution.source, |subtask_idx| solution.should_fail(subtask_idx))?;
+            let results = self.run_partial_solution(all_tests, runner, solution)?;
             self.log_result(&self.result_row(&table, &solution.name, &results))?;
-            for subtask_idx in (0..self.subtasks.len()).filter(|&idx| results[idx].passed() && solution.should_fail(idx)) {
-                self.record_mismatch(&mut report.mismatches, Mismatch::Passes { solution: i, subtask: subtask_idx });
+            for (subtask_idx, result) in results.iter().enumerate() {
+                match (solution.should_fail(subtask_idx), result.passed()) {
+                    (true, true) => self.record_mismatch(&mut report.mismatches, Mismatch::Passes { solution: i, subtask: subtask_idx }),
+                    // It passed every test during generation, so its verdicts are flaky, usually from
+                    // running right at the time limit.
+                    (false, false) if !all_tests[subtask_idx].is_empty() => warn!(
+                        "Partial solution {} ({}) did not pass subtask {} ({}) when it was run on the finished tests.",
+                        i + 1,
+                        solution.name,
+                        subtask_idx + 1,
+                        self.subtasks[subtask_idx].name
+                    ),
+                    _ => {}
+                }
             }
-            self.warn_about_unreproduced_passes(&format!("Partial solution {} ({})", i + 1, solution.name), |idx| !solution.should_fail(idx), &results, all_tests);
             report.partials[i].results = results;
         }
         Ok(())
@@ -96,24 +116,24 @@ impl<T: ToOutput> Task<T> {
         table.row(name, &points.to_string(), results.iter().map(describe))
     }
 
-    /// Returns how the solution did on each subtask. With fail-fast, the subtasks `expected_to_fail`
-    /// names skip their tests after the first failure.
-    fn run_solution<F: Fn(usize) -> bool>(&self, all_tests: &[Vec<GeneratedTest>], runner: &Runner, program: &str, expected_to_fail: F) -> Result<Vec<SubtaskResult>> {
+    /// Returns how the solution did on each subtask. With fail-fast, those it is meant to fail skip
+    /// their tests after the first failure.
+    fn run_partial_solution(&self, all_tests: &[Vec<GeneratedTest>], runner: &Runner, solution: &PartialSolution) -> Result<Vec<SubtaskResult>> {
         let runs = all_tests
             .iter()
             .map(|subtask_tests| {
                 subtask_tests
                     .iter()
-                    .map(|test| runner.spawn_checked(program, test.input.clone(), test.output.clone(), &self.checker, self.limits))
+                    .map(|test| runner.spawn_checked(&solution.source, test.input.clone(), test.answer.output.clone(), &self.checker, self.limits))
                     .collect::<cpprunner::Result<Vec<_>>>()
             })
             .collect::<cpprunner::Result<Vec<_>>>()
             .map_err(Error::from_runner)?;
 
-        let progress_bar = ScopedProgressBar::new(&self.logger, all_tests.iter().map(Vec::len).sum::<usize>() as u64);
+        let progress_bar = ScopedProgressBar::new(all_tests.iter().map(Vec::len).sum());
         let mut results = Vec::new();
         for (subtask_idx, runs) in runs.into_iter().enumerate() {
-            let stops_early = self.options.fail_fast && expected_to_fail(subtask_idx);
+            let stops_early = self.options.fail_fast && solution.should_fail(subtask_idx);
             let mut result = SubtaskResult::default();
             let count = runs.len();
             // Waited for in order, so the report does not depend on the order the runs finish in.
@@ -139,15 +159,5 @@ impl<T: ToOutput> Task<T> {
             results.push(result);
         }
         Ok(results)
-    }
-
-    /// Every test already passed these solutions during generation, so this means flaky verdicts,
-    /// usually from a solution right at the time limit.
-    fn warn_about_unreproduced_passes<F: Fn(usize) -> bool>(&self, solution: &str, meant_to_pass: F, results: &[SubtaskResult], all_tests: &[Vec<GeneratedTest>]) {
-        for (subtask_idx, subtask) in self.subtasks.iter().enumerate() {
-            if meant_to_pass(subtask_idx) && !results[subtask_idx].passed() && !all_tests[subtask_idx].is_empty() {
-                warn!("{solution} did not pass subtask {} ({}) when it was run on the finished tests.", subtask_idx + 1, subtask.name);
-            }
-        }
     }
 }

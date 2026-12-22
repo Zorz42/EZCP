@@ -548,7 +548,7 @@ impl Graph {
 
 impl ToOutput for Graph {
     /// Edges, and the ends of undirected ones, in random order.
-    fn write_output(self, out: &mut String) {
+    fn write_output(&self, out: &mut String) {
         let is_tree_format = matches!(self.format, GraphFormat::Tree | GraphFormat::ParentList);
         assert!(!is_tree_format || self.is_tree(), "the graph is written as a tree but is not one");
         if let Some(weights) = &self.weights {

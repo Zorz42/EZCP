@@ -118,20 +118,14 @@ fn shuffle_is_a_reproducible_permutation() {
 #[test]
 fn choose_returns_an_element() {
     let mut rng = Rng::from_seed(8);
-    assert_eq!(rng.choose::<i32>(&[]), None);
-    for _ in 0..100 {
-        let chosen = *rng.choose(&[1, 2, 3]).unwrap();
-        assert!((1..=3).contains(&chosen));
-    }
+    let chosen: HashSet<i32> = (0..100).map(|_| *rng.choose(&[1, 2, 3])).collect();
+    assert_eq!(chosen, HashSet::from([1, 2, 3]));
 }
 
 #[test]
-fn random_f64_stays_in_the_unit_interval() {
-    let mut rng = Rng::from_seed(11);
-    for _ in 0..10_000 {
-        let value = rng.f64();
-        assert!((0.0..1.0).contains(&value), "{value} is outside [0, 1)");
-    }
+#[should_panic(expected = "empty slice")]
+fn choosing_from_nothing_panics() {
+    let _ = Rng::from_seed(8).choose::<i32>(&[]);
 }
 
 #[test]

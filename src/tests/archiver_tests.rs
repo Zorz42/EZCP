@@ -1,6 +1,5 @@
 use crate::Error;
 use crate::archiver::archive_files;
-use indicatif::MultiProgress;
 use std::io::Read;
 use std::path::Path;
 use tempfile::TempDir;
@@ -25,7 +24,7 @@ fn test_archive_files() {
     let files = ["alpha.in", "beta.out", "gamma.txt"].map(|name| (name.to_owned(), format!("content of {name}")));
 
     let archive = dir.path().join("tests.zip");
-    archive_files(&files, &archive, 1, &MultiProgress::new()).unwrap();
+    archive_files(&files, &archive, 1).unwrap();
 
     assert_eq!(archived(&archive), files);
 }
@@ -34,14 +33,14 @@ fn test_archive_files() {
 fn test_archive_empty_file_list() {
     let dir = TempDir::new().unwrap();
     let archive = dir.path().join("empty.zip");
-    archive_files::<&str, &str>(&[], &archive, 4, &MultiProgress::new()).unwrap();
+    archive_files::<&str, &str>(&[], &archive, 4).unwrap();
     assert_eq!(archived(&archive), []);
 }
 
 #[test]
 fn test_archive_in_a_missing_directory_returns_error() {
     let dir = TempDir::new().unwrap();
-    let result = archive_files(&[("a.in", "1\n")], &dir.path().join("missing").join("err.zip"), 1, &MultiProgress::new());
+    let result = archive_files(&[("a.in", "1\n")], &dir.path().join("missing").join("err.zip"), 1);
     assert!(matches!(result, Err(Error::Io { .. })));
 }
 
@@ -54,7 +53,7 @@ fn test_the_archive_does_not_depend_on_the_number_of_workers() {
 
     let archive_with = |workers: usize| {
         let archive = dir.path().join(format!("tests_{workers}.zip"));
-        archive_files(&files, &archive, workers, &MultiProgress::new()).unwrap();
+        archive_files(&files, &archive, workers).unwrap();
         // In the order they were given, not sorted as by `archived`.
         let mut zip = zip::ZipArchive::new(std::fs::File::open(&archive).unwrap()).unwrap();
         let names: Vec<_> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().unwrap().into_owned()).collect();

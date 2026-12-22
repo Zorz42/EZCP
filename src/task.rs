@@ -1,12 +1,12 @@
 use crate::logger_format::logger_format;
 use crate::options::{CliOptions, Mode, RunOptions, USAGE};
 use crate::partial_solution::PartialSolution;
+use crate::progress::TERMINAL;
 use crate::report::Report;
 use crate::subtask::Subtask;
 use crate::to_output::ToOutput;
 use crate::{Error, Result};
 use cpprunner::{Check, Limits, Runner};
-use indicatif::MultiProgress;
 use indicatif_log_bridge::LogWrapper;
 use log::info;
 use std::fs::OpenOptions;
@@ -16,10 +16,18 @@ use std::sync::Once;
 
 pub const DEFAULT_SEED: u64 = 0x455A_4350_5345_4544;
 
-static LOGGER_INIT: Once = Once::new();
+fn init_logger() {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        let logger = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format(logger_format).build();
+        let level = logger.filter();
+        LogWrapper::new(TERMINAL.clone(), logger).try_init().ok();
+        log::set_max_level(level);
+    });
+}
 
 /// The names of a test's input and output file.
-type FileNamer = Box<dyn Fn(TestId) -> (String, String)>;
+type FileNamer = Box<dyn Fn(TestId) -> (String, String) + Send + Sync>;
 
 /// Where a test stands, for naming its files. Everything counts from zero.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +54,6 @@ pub struct Task<T: ToOutput> {
     pub(crate) file_names: FileNamer,
     /// Set when a run starts.
     pub(crate) options: RunOptions,
-    pub(crate) logger: MultiProgress,
 }
 
 impl<T: ToOutput> Task<T> {
@@ -70,7 +77,6 @@ impl<T: ToOutput> Task<T> {
                 (format!("{name}.in"), format!("{name}.out"))
             }),
             options: RunOptions::default(),
-            logger: MultiProgress::new(),
         }
     }
 
@@ -98,7 +104,8 @@ impl<T: ToOutput> Task<T> {
     }
 
     /// On by default: each run of whitespace in inputs and official outputs becomes one newline if it
-    /// holds one and one space otherwise, and the text ends in a newline. Stubs are served with the
+    /// holds one and one space otherwise, and the text ends in a newline. If off, both are written as
+    /// they are. Stubs are served with the
     /// setting they were written with.
     #[must_use]
     pub const fn normalised_whitespace(mut self, normalise: bool) -> Self {
@@ -121,7 +128,8 @@ impl<T: ToOutput> Task<T> {
         self
     }
 
-    /// How many candidates in a row may break nothing before the hunt gives up (100).
+    /// How many new tests in a row, or repeats of old ones, may break nothing before the hunt gives up
+    /// (100).
     #[must_use]
     pub const fn max_tries(mut self, n: usize) -> Self {
         self.max_tries = n;
@@ -144,7 +152,7 @@ impl<T: ToOutput> Task<T> {
 
     /// Names each test's input and output file. The names have to be distinct.
     #[must_use]
-    pub fn file_names<F: Fn(TestId) -> (String, String) + 'static>(mut self, names: F) -> Self {
+    pub fn file_names<F: Fn(TestId) -> (String, String) + Send + Sync + 'static>(mut self, names: F) -> Self {
         self.file_names = Box::new(names);
         self
     }
@@ -197,7 +205,7 @@ impl<T: ToOutput> Task<T> {
     pub fn run_report(mut self, options: RunOptions) -> Report {
         assert_ne!(options.jobs, Some(0), "at least one solution has to run at a time");
         self.options = options;
-        self.init_logger();
+        init_logger();
 
         let mut report = Report::default();
         let result = if self.options.mode == Mode::Serve {
@@ -207,15 +215,6 @@ impl<T: ToOutput> Task<T> {
         };
         report.error = result.err();
         report
-    }
-
-    fn init_logger(&self) {
-        LOGGER_INIT.call_once(|| {
-            let logger = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).format(logger_format).build();
-            let level = logger.filter();
-            LogWrapper::new(self.logger.clone(), logger).try_init().ok();
-            log::set_max_level(level);
-        });
     }
 
     /// Logs `text` and appends it to the results file.

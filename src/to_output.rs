@@ -1,10 +1,10 @@
 use std::fmt::Write as _;
 
 /// How a value is written into a test file. Implement `write_output`; `to_output` follows from it.
-pub trait ToOutput: Sized {
-    fn write_output(self, out: &mut String);
+pub trait ToOutput {
+    fn write_output(&self, out: &mut String);
 
-    fn to_output(self) -> String {
+    fn to_output(&self) -> String {
         let mut out = String::new();
         self.write_output(&mut out);
         out
@@ -13,31 +13,33 @@ pub trait ToOutput: Sized {
 
 pub use ezcp_macros::ToOutput;
 
-impl ToOutput for String {
-    fn write_output(self, out: &mut String) {
-        out.push_str(&self);
-    }
-
-    fn to_output(self) -> String {
-        self
+impl<T: ToOutput + ?Sized> ToOutput for &T {
+    fn write_output(&self, out: &mut String) {
+        (**self).write_output(out);
     }
 }
 
-impl ToOutput for &str {
-    fn write_output(self, out: &mut String) {
+impl ToOutput for str {
+    fn write_output(&self, out: &mut String) {
+        out.push_str(self);
+    }
+}
+
+impl ToOutput for String {
+    fn write_output(&self, out: &mut String) {
         out.push_str(self);
     }
 }
 
 impl ToOutput for bool {
-    fn write_output(self, out: &mut String) {
-        out.push(if self { '1' } else { '0' });
+    fn write_output(&self, out: &mut String) {
+        out.push(if *self { '1' } else { '0' });
     }
 }
 
 impl ToOutput for char {
-    fn write_output(self, out: &mut String) {
-        out.push(self);
+    fn write_output(&self, out: &mut String) {
+        out.push(*self);
     }
 }
 
@@ -64,8 +66,8 @@ macro_rules! impl_to_output_for_integers {
         $(
             impl ToOutput for $int {
                 #[allow(clippy::unnecessary_cast)]
-                fn write_output(self, out: &mut String) {
-                    let $value = self;
+                fn write_output(&self, out: &mut String) {
+                    let $value = *self;
                     push_decimal(out, $magnitude, $negative);
                 }
             }
@@ -80,7 +82,7 @@ macro_rules! impl_to_output_by_formatting {
     ($($t:ty),*) => {
         $(
             impl ToOutput for $t {
-                fn write_output(self, out: &mut String) {
+                fn write_output(&self, out: &mut String) {
                     let _ = write!(out, "{self}");
                 }
             }
@@ -91,7 +93,7 @@ macro_rules! impl_to_output_by_formatting {
 impl_to_output_by_formatting!(i128, u128, f32, f64);
 
 /// Space-separated on one line, except that a value ending its own line is not followed by a space.
-fn write_sequence<T: ToOutput, I: Iterator<Item = T>>(values: I, out: &mut String) {
+fn write_sequence<T: ToOutput>(values: &[T], out: &mut String) {
     let start = out.len();
     for value in values {
         let value_start = out.len();
@@ -106,7 +108,7 @@ fn write_sequence<T: ToOutput, I: Iterator<Item = T>>(values: I, out: &mut Strin
     }
 }
 
-fn write_lines<T: ToOutput, I: Iterator<Item = T>>(values: I, out: &mut String) {
+fn write_lines<T: ToOutput>(values: &[T], out: &mut String) {
     for value in values {
         let value_start = out.len();
         value.write_output(out);
@@ -116,21 +118,21 @@ fn write_lines<T: ToOutput, I: Iterator<Item = T>>(values: I, out: &mut String) 
     }
 }
 
-impl<T: ToOutput> ToOutput for Vec<T> {
-    fn write_output(self, out: &mut String) {
-        write_sequence(self.into_iter(), out);
+impl<T: ToOutput> ToOutput for [T] {
+    fn write_output(&self, out: &mut String) {
+        write_sequence(self, out);
     }
 }
 
-impl<T: ToOutput + Clone> ToOutput for &[T] {
-    fn write_output(self, out: &mut String) {
-        write_sequence(self.iter().cloned(), out);
+impl<T: ToOutput> ToOutput for Vec<T> {
+    fn write_output(&self, out: &mut String) {
+        write_sequence(self, out);
     }
 }
 
 impl<T: ToOutput, const N: usize> ToOutput for [T; N] {
-    fn write_output(self, out: &mut String) {
-        write_sequence(self.into_iter(), out);
+    fn write_output(&self, out: &mut String) {
+        write_sequence(self, out);
     }
 }
 
@@ -139,7 +141,7 @@ impl<T: ToOutput, const N: usize> ToOutput for [T; N] {
 pub struct Counted<T>(pub Vec<T>);
 
 impl<T: ToOutput> ToOutput for Counted<T> {
-    fn write_output(self, out: &mut String) {
+    fn write_output(&self, out: &mut String) {
         self.0.len().write_output(out);
         out.push('\n');
         self.0.write_output(out);
@@ -151,8 +153,8 @@ impl<T: ToOutput> ToOutput for Counted<T> {
 pub struct Lines<T>(pub Vec<T>);
 
 impl<T: ToOutput> ToOutput for Lines<T> {
-    fn write_output(self, out: &mut String) {
-        write_lines(self.0.into_iter(), out);
+    fn write_output(&self, out: &mut String) {
+        write_lines(&self.0, out);
     }
 }
 
@@ -161,14 +163,14 @@ impl<T: ToOutput> ToOutput for Lines<T> {
 pub struct CountedLines<T>(pub Vec<T>);
 
 impl<T: ToOutput> ToOutput for CountedLines<T> {
-    fn write_output(self, out: &mut String) {
+    fn write_output(&self, out: &mut String) {
         self.0.len().write_output(out);
         out.push('\n');
-        write_lines(self.0.into_iter(), out);
+        write_lines(&self.0, out);
     }
 }
 
-fn write_tuple_field<T: ToOutput>(value: T, out: &mut String) {
+fn write_tuple_field<T: ToOutput>(value: &T, out: &mut String) {
     let start = out.len();
     value.write_output(out);
     if !out[start..].ends_with(char::is_whitespace) {
@@ -183,7 +185,7 @@ macro_rules! impl_tuple_to_output {
 
         impl<$first: ToOutput $(, $rest: ToOutput)*> ToOutput for ($first, $($rest,)*) {
             #[allow(non_snake_case)]
-            fn write_output(self, out: &mut String) {
+            fn write_output(&self, out: &mut String) {
                 let ($first, $($rest,)*) = self;
                 let start = out.len();
                 write_tuple_field($first, out);

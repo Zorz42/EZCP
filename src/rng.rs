@@ -77,7 +77,7 @@ impl Rng {
     }
 
     /// Uniform in `[0, 1)`.
-    pub const fn f64(&mut self) -> f64 {
+    const fn unit(&mut self) -> f64 {
         (self.next_u64() >> 11) as f64 / (1_u64 << 53) as f64
     }
 
@@ -90,12 +90,9 @@ impl Rng {
         }
     }
 
-    pub const fn choose<'slice, T>(&mut self, slice: &'slice [T]) -> Option<&'slice T> {
-        if slice.is_empty() {
-            return None;
-        }
-        let idx = self.below(slice.len() as u64) as usize;
-        Some(&slice[idx])
+    pub const fn choose<'slice, T>(&mut self, slice: &'slice [T]) -> &'slice T {
+        assert!(!slice.is_empty(), "cannot choose from an empty slice");
+        &slice[self.below(slice.len() as u64) as usize]
     }
 
     pub fn vec<T: SampleUniform, R: RangeBounds<T> + Clone>(&mut self, len: usize, range: R) -> Vec<T> {
@@ -308,7 +305,7 @@ macro_rules! impl_sample_uniform_for_floats {
                         empty_range();
                     }
 
-                    let value = (f64::from(low) + (f64::from(high) - f64::from(low)) * rng.f64()) as Self;
+                    let value = (f64::from(low) + (f64::from(high) - f64::from(low)) * rng.unit()) as Self;
                     // Rounding can reach the end of the range.
                     if value < high {
                         value
